@@ -63,8 +63,16 @@ public partial class MainWindow
             ? _docs[0]
             : CreateEmptyTab(select: false);
 
+        bool alreadyActive = ReferenceEquals(target, Active);
         LoadInto(target, text, full, encoding);
         Tabs.SelectedItem = target;
+        // Selecting the tab that is already selected raises no SelectionChanged, which would refresh these.
+        if (alreadyActive)
+        {
+            RefreshStatus();
+            UpdateTitle();
+            SyncFormatMenus();
+        }
         AddRecentFile(full);
     }
 
