@@ -226,4 +226,19 @@ public class AppSettingsTests : IDisposable
         using var document = JsonDocument.Parse(File.ReadAllText(_path));
         Assert.Equal("Consolas", document.RootElement.GetProperty("FontFamily").GetString());
     }
+
+    [Fact]
+    public void TheSkillShowsTheDefaultsAFreshInstallGets()
+    {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Jester.sln")))
+            dir = Path.GetDirectoryName(dir)!;
+        string doc = File.ReadAllText(Path.Combine(dir, "site", "skill", "jester", "references", "files.md"));
+        int start = doc.IndexOf("```json", StringComparison.Ordinal) + "```json".Length;
+        string block = doc[start..doc.IndexOf("```", start, StringComparison.Ordinal)];
+
+        var documented = JsonSerializer.Deserialize<AppSettings>(block)!;
+
+        Assert.Equal(JsonSerializer.Serialize(new AppSettings()), JsonSerializer.Serialize(documented));
+    }
 }

@@ -17,7 +17,7 @@ Key names are case-sensitive and must match exactly. Unknown keys are ignored. A
   "WindowWidth": 950,
   "WindowHeight": 640,
   "WindowMaximized": false,
-  "FontFamily": "Consolas",
+  "FontFamily": "Cascadia Mono",
   "FontSize": 11,
   "Bold": false,
   "Italic": false,
