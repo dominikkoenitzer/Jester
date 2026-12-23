@@ -180,6 +180,9 @@ public partial class MainWindow
         _findInFilesWindow.Activate();
     }
 
+    // Counts the searches started, so a slower earlier one does not show over a later one.
+    private int _findInFilesRun;
+
     /// <summary>Runs a folder-wide search off the UI thread and shows the results panel.</summary>
     public async void FindInFiles(string search, string folder, string filter, bool matchCase, bool recursive)
     {
@@ -191,6 +194,7 @@ public partial class MainWindow
         if (patterns.Length == 0)
             patterns = new[] { "*" };
 
+        int run = ++_findInFilesRun;
         FindResultsHeader.Text = $"Searching \"{search}\"…";
         FindResultsList.ItemsSource = null;
         FindResultsPanel.Visibility = Visibility.Visible;
@@ -199,6 +203,8 @@ public partial class MainWindow
         {
             List<FindResult> results = await Task.Run(
                 () => SearchFolder(folder, search, patterns, matchCase, recursive));
+            if (run != _findInFilesRun)
+                return;
 
             FindResultsList.ItemsSource = results;
             int files = results.Select(r => r.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
@@ -211,6 +217,8 @@ public partial class MainWindow
         {
             // async void: an escaping exception would take the whole app down, so the
             // search must always end gracefully even if the folder misbehaves.
+            if (run != _findInFilesRun)
+                return;
             FindResultsHeader.Text = "The search could not be completed.";
         }
 
