@@ -245,6 +245,8 @@ public partial class MainWindow
         string folder, string search, string[] patterns, bool matchCase, bool recursive)
     {
         var results = new List<FindResult>();
+        // A result's path has to equal the full path OpenFile gives its tab, or opening it cannot select the match.
+        folder = Path.GetFullPath(folder);
         var comparison = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         var options = new EnumerationOptions
         {
