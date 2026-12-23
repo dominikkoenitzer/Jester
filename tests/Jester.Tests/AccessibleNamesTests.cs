@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Xml.Linq;
 using Xunit;
 
@@ -43,6 +45,17 @@ public class AccessibleNamesTests
             Assert.True(field.Attribute("AutomationProperties.Name") is not null || field.Attribute("AutomationProperties.LabeledBy") is not null,
                 $"{file}: {field.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml"))?.Value} has no name");
     }
+
+    [Fact]
+    public void AFindInFilesResultIsReadOutByItsLocationAndText() => StaThread.Run(() =>
+    {
+        var result = new FindResult { FilePath = @"C:\notes\todo.txt", Line = 3, Column = 1, Length = 4, Location = "todo.txt:3", Preview = "buy milk" };
+        var item = new ListBoxItem { Content = result };
+
+        string name = UIElementAutomationPeer.CreatePeerForElement(item).GetName();
+
+        Assert.Equal("todo.txt:3 buy milk", name);
+    });
 
     private static XDocument Xaml(string file)
     {
