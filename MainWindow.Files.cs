@@ -415,15 +415,27 @@ public partial class MainWindow
         {
             string title = tab.FilePath is null ? tab.UntitledName : Path.GetFileName(tab.FilePath);
             PdfExporter.Export(dialog.FileName, tab.Editor.Text, title, _fontFamily.Source, _baseFontSizePoints);
-
-            var open = MessageBox.Show(this, "PDF exported successfully.\n\nOpen it now?",
-                AppName, MessageBoxButton.YesNo, MessageBoxImage.Information);
-            if (open == MessageBoxResult.Yes)
-                Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, ExportFailure(dialog.FileName, ex),
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var open = MessageBox.Show(this, "PDF exported successfully.\n\nOpen it now?",
+            AppName, MessageBoxButton.YesNo, MessageBoxImage.Information);
+        if (open != MessageBoxResult.Yes)
+            return;
+
+        // The PDF is written by now, so a viewer that cannot start is not an export failure.
+        try
+        {
+            Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, OpenFailure(dialog.FileName, ex),
                 AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
