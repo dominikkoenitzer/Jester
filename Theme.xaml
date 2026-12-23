@@ -682,13 +682,13 @@
                                            TextTrimming="CharacterEllipsis" />
                                 <StackPanel x:Name="captionButtons" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch"
                                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                                    <Button x:Name="minButton" Style="{StaticResource CaptionButtonStyle}" ToolTip="Minimize"
+                                    <Button x:Name="minButton" Style="{StaticResource CaptionButtonStyle}" ToolTip="Minimize" AutomationProperties.Name="Minimize"
                                             Command="{x:Static s:SystemCommands.MinimizeWindowCommand}" Content="&#xE921;" />
-                                    <Button x:Name="maxButton" Style="{StaticResource CaptionButtonStyle}" ToolTip="Maximize"
+                                    <Button x:Name="maxButton" Style="{StaticResource CaptionButtonStyle}" ToolTip="Maximize" AutomationProperties.Name="Maximize"
                                             Command="{x:Static s:SystemCommands.MaximizeWindowCommand}" Content="&#xE922;" />
-                                    <Button x:Name="restoreButton" Style="{StaticResource CaptionButtonStyle}" ToolTip="Restore Down"
+                                    <Button x:Name="restoreButton" Style="{StaticResource CaptionButtonStyle}" ToolTip="Restore Down" AutomationProperties.Name="Restore Down"
                                             Command="{x:Static s:SystemCommands.RestoreWindowCommand}" Content="&#xE923;" Visibility="Collapsed" />
-                                    <Button x:Name="closeButton" Style="{StaticResource CaptionCloseButtonStyle}" ToolTip="Close"
+                                    <Button x:Name="closeButton" Style="{StaticResource CaptionCloseButtonStyle}" ToolTip="Close" AutomationProperties.Name="Close"
                                             Command="{x:Static s:SystemCommands.CloseWindowCommand}" Content="&#xE8BB;" />
                                 </StackPanel>
                             </Grid>
