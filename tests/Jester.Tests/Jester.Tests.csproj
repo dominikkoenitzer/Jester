@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Jester's types live in a WPF assembly, so the test host needs WPF too.
-         Nothing here creates a window: the tests cover the logic that does not
+         Nothing here shows a window: the tests cover the logic that does not
          need one. -->
     <UseWPF>true</UseWPF>
     <IsPackable>false</IsPackable>
