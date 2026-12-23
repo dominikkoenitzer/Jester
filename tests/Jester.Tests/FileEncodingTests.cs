@@ -379,6 +379,16 @@ public class FileEncodingTests : IDisposable
     }
 
     [Fact]
+    public void FindInFilesWithTheDefaultFilterSearchesAFileWithNoExtension()
+    {
+        File.WriteAllText(Path.Combine(_dir, "todo"), "buy a needle");
+
+        var result = Assert.Single(MainWindow.SearchFolder(_dir, "needle", new[] { "*.*" }, false, false));
+
+        Assert.Equal(Path.Combine(_dir, "todo"), result.FilePath);
+    }
+
+    [Fact]
     public void DoesNotTickUtf8InTheMenuForAnAnsiFile()
     {
         string path = Write(AnsiGruesse);

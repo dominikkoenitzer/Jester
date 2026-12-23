@@ -251,6 +251,8 @@ public partial class MainWindow
             RecurseSubdirectories = recursive,
             IgnoreInaccessible = true,
             AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+            // As in Windows, *.* matches a name with no extension too; the Simple default needs the dot.
+            MatchType = MatchType.Win32,
         };
 
         // Materialise the file list up front so a lazy-enumeration error on a protected
