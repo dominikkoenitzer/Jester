@@ -28,6 +28,22 @@ public class AccessibleNamesTests
                 $"{file}: the button with tooltip '{button.Attribute("ToolTip")?.Value}' has no name");
     }
 
+    [Theory]
+    [InlineData("FindInFilesWindow.xaml")]
+    [InlineData("GoToWindow.xaml")]
+    [InlineData("FontWindow.xaml")]
+    public void EveryBoxAndListInADialogHasAName(string file)
+    {
+        var fields = Xaml(file).Descendants()
+            .Where(e => e.Name == Wpf + "TextBox" || e.Name == Wpf + "ListBox")
+            .ToList();
+
+        Assert.NotEmpty(fields);
+        foreach (var field in fields)
+            Assert.True(field.Attribute("AutomationProperties.Name") is not null || field.Attribute("AutomationProperties.LabeledBy") is not null,
+                $"{file}: {field.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml"))?.Value} has no name");
+    }
+
     private static XDocument Xaml(string file)
     {
         string dir = AppContext.BaseDirectory;
