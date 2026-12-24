@@ -132,6 +132,7 @@ documents. It is not part of the solution, so CI leaves it out.
 | `TextSearch.cs` | Find/replace arithmetic, with no editor attached. |
 | `FindResult.cs` | One Find in Files match. |
 | `AppSettings.cs` | Loads and saves preferences as JSON. |
+| `AppPaths.cs` | The folder for settings, sessions and the crash log. |
 | `ThemedWindow.cs` | Base window with the custom title bar: the menu, the title and the caption buttons in one row. |
 | `Theme.xaml` | Control styles, drawn from the active palette. |
 | `Themes/Dark.xaml`, `Themes/Light.xaml` | The two palettes in purple and gold. |

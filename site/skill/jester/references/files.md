@@ -17,7 +17,7 @@ Key names are case-sensitive and must match exactly. Unknown keys are ignored. A
   "WindowWidth": 950,
   "WindowHeight": 640,
   "WindowMaximized": false,
-  "FontFamily": "Consolas",
+  "FontFamily": "Cascadia Mono",
   "FontSize": 11,
   "Bold": false,
   "Italic": false,
@@ -37,7 +37,7 @@ Key names are case-sensitive and must match exactly. Unknown keys are ignored. A
 | `WindowLeft`, `WindowTop` | Window position in device-independent pixels. `null` centres the window. A position off every screen is ignored. |
 | `WindowWidth`, `WindowHeight` | Window size; at least 480 by 320. |
 | `WindowMaximized` | Start maximised. |
-| `FontFamily` | Name of an installed font family, used in every tab and in PDF export. |
+| `FontFamily` | Name of an installed font family, used in every tab and in PDF export. When this PC does not have the font, Jester uses Consolas, and the next write saves `Consolas` in place of the name. A font that comes back later has to be chosen again. |
 | `FontSize` | Font size in points, 1 to 512. |
 | `Bold`, `Italic` | Font style. |
 | `Zoom` | 1 is 100%; kept between 0.2 and 5. |
