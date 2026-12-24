@@ -9,7 +9,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: site-${{ github.ref }}
+  # Pushes get a group per commit: a group holds only one pending run, so a third push would drop the second.
+  group: site-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -14,7 +14,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Pushes and timer runs get a group per commit: a group holds only one pending run, so a third push would drop the second.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   # A second push to the default branch used to cancel the run for the first one, so that commit was never
   # checked by anything. Only a superseded pull request push is safe to drop.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
