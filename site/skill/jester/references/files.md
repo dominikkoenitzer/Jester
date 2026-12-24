@@ -4,11 +4,11 @@ Jester keeps its own data in `%AppData%\Jester` (usually `C:\Users\<name>\AppDat
 
 ## settings.json
 
-Preferences, window bounds and the recent-files list, as indented JSON. Jester reads it when a window opens. It writes it under a second after a change to a Format or View choice, the font, the zoom, the recent files or the window's size, position or maximised state, and again when a window closes, so changes made to the file while Jester runs are overwritten. Close every Jester window before editing it.
+Preferences, window bounds and the recent-files list, as indented JSON. Jester reads it when a window opens. It writes it under a second after a change to a Format or View choice, the font, the zoom, the recent files or the window's size, position or maximised state, and again when a window closes. A save keeps every value in the file that this window did not change itself, and joins the recent files of all windows; a file cleared from the list in one window stays out unless it is opened again. An open window does not read the file again, so an edit shows only after a restart, and a value the window changes as well is overwritten. Close every Jester window before editing it.
 
 Each write goes to a temporary `settings.json.<random>.tmp` beside it that then replaces the file, so a crash during a write leaves the previous settings whole.
 
-Key names are case-sensitive and must match exactly. Unknown keys are ignored. A missing, empty or broken file makes Jester start with the defaults below and write a fresh file at the next change or on close.
+Key names are case-sensitive and must match exactly. Unknown keys are ignored. A missing or empty file makes Jester start with the defaults below and write a fresh file at the next change or on close. A file with a broken value is copied to `settings.json.unreadable` first; Jester then keeps the values it can read and uses the defaults for the rest, or for all of them when the file is not valid JSON. A file that is there but cannot be opened is left alone: that window runs on the defaults and saves no settings.
 
 ```json
 {
@@ -46,7 +46,7 @@ Key names are case-sensitive and must match exactly. Unknown keys are ignored. A
 | `AutoIndent` | Format, Auto Indent: Enter repeats the leading spaces and tabs of the current line. |
 | `StatusBarVisible` | View, Status Bar. |
 | `RecentFiles` | Full paths for File, Open Recent, newest first, at most 10. |
-| `OpenFiles`, `ActiveTab` | The saved files open at the last close. Jester reads them only when the `sessions` folder does not exist yet; after that the session files below decide which tabs open. |
+| `OpenFiles`, `ActiveTab` | The saved files open at the last close. Jester reads them only when the `sessions` folder is missing or holds no session file; otherwise the session files below decide which tabs open. |
 
 To reset every preference, close Jester and delete `settings.json`.
 
