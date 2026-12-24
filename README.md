@@ -126,6 +126,7 @@ documents. It is not part of the solution, so CI leaves it out.
 | `SessionStore.cs` | One session file per window, with its lock file. |
 | `FileOps.cs` | The file calls behind every save: the temp file and the replace or move that puts it in place. |
 | `EditorView.cs` | One document's editor surface (AvalonEdit editor + gutter + current-line highlight). |
+| `ClipboardAccess.cs` | Whether there is text to paste, and the wait for a clipboard another program holds. |
 | `LineNumberMargin.cs` | The line-number gutter drawn beside each editor. |
 | `LineIndex.cs` | Line lookups and the line ending, kept per edit for the status bar and gutter. |
 | `DocumentTab.cs` | Per-tab document state (path, encoding, dirty flag). |

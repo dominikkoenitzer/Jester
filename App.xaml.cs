@@ -32,6 +32,13 @@ public partial class App : Application
     // than letting Windows kill the process and lose the user's other open tabs.
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
+        if (ClipboardAccess.IsBusyError(e.Exception))
+        {
+            e.Handled = true;
+            (MainWindow as MainWindow)?.ShowNotice(ClipboardAccess.BusyMessage);
+            return;
+        }
+
         LogCrash("Dispatcher", e.Exception);
         MessageBox.Show(
             "Jester hit an unexpected error, but your other tabs are still open.",

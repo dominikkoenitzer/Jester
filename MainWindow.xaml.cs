@@ -158,13 +158,15 @@ public partial class MainWindow : ThemedWindow
         Bind(ApplicationCommands.Copy, (_, e) => { e.Handled = true; ActiveEditor?.Copy(); },
             (_, e) => e.CanExecute = ActiveEditor?.SelectionLength > 0);
         Bind(ApplicationCommands.Paste, (_, e) => { e.Handled = true; ActiveEditor?.Paste(); },
-            (_, e) => e.CanExecute = ActiveEditor is not null && Clipboard.ContainsText());
+            (_, e) => e.CanExecute = ActiveEditor is not null && ClipboardAccess.HasText);
         Bind(ApplicationCommands.Delete, (_, e) => { e.Handled = true; DeleteSelectionOrChar(); },
             (_, e) => e.CanExecute = Active is { } tab &&
                 (tab.Editor.SelectionLength > 0 || tab.Editor.CaretOffset < tab.View.Lines.Length));
         Bind(ApplicationCommands.SelectAll, (_, e) => { e.Handled = true; ActiveEditor?.SelectAll(); },
             (_, e) => e.CanExecute = Active?.View.Lines.Length > 0);
     }
+
+    internal void ShowNotice(string message) => Active?.View.ShowNotice(message);
 
     private void DeleteSelectionOrChar()
     {

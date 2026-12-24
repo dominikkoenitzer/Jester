@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -24,6 +26,8 @@ internal sealed class EditorView : Grid
     private readonly Rectangle _currentLineHighlight;
     private bool _showLineNumbers = true;
     private int? _pendingScroll;
+    private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private ToolTip? _notice;
 
     /// <summary>The caret's colour, from the theme. The caret itself is not an element, so
     /// the brush comes through this property.</summary>
@@ -62,6 +66,11 @@ internal sealed class EditorView : Grid
         Lines = new LineIndex(Editor.Document);
         Editor.TextChanged += (_, _) => OnTextChanged();
         DataObject.AddPastingHandler(Editor.TextArea, OnPasting);
+        CommandManager.AddPreviewCanExecuteHandler(Editor.TextArea, OnPreviewCanExecute);
+        CommandManager.AddPreviewExecutedHandler(Editor.TextArea, OnPreviewExecuted);
+
+        _noticeTimer.Tick += (_, _) => CloseNotice();
+        Unloaded += (_, _) => CloseNotice();
 
         SetResourceReference(BackgroundProperty, "EditorBackgroundBrush");
         SetResourceReference(CaretBrushProperty, "CaretBrush");
@@ -224,6 +233,59 @@ internal sealed class EditorView : Grid
             if (!typing)
                 run = null;
         };
+    }
+
+    // The editor's own check opens the clipboard, and that throws while another program holds it.
+    private void OnPreviewCanExecute(object sender, CanExecuteRoutedEventArgs e)
+    {
+        if (e.Command != ApplicationCommands.Paste)
+            return;
+        e.CanExecute = ClipboardAccess.HasText;
+        e.Handled = true;
+    }
+
+    private void OnPreviewExecuted(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (RefusedByClipboard(e.Command) is not { } message)
+            return;
+        e.Handled = true;
+        ShowNotice(message);
+    }
+
+    /// <summary>What to tell the user when <paramref name="command"/> needs the clipboard and another program keeps it.</summary>
+    internal string? RefusedByClipboard(ICommand command)
+    {
+        bool needed = command == ApplicationCommands.Cut || command == ApplicationCommands.Copy
+            || command == ApplicationCommands.Paste;
+        var window = PresentationSource.FromVisual(this) as HwndSource;
+        return needed && !ClipboardAccess.BecomesFree(window?.Handle ?? IntPtr.Zero) ? ClipboardAccess.BusyMessage : null;
+    }
+
+    /// <summary>Shows one sentence at the caret for a few seconds, without taking the focus.</summary>
+    internal void ShowNotice(string message)
+    {
+        CloseNotice();
+        var textView = Editor.TextArea.TextView;
+        var caret = Editor.TextArea.Caret.CalculateCaretRectangle();
+        caret.Offset(-textView.ScrollOffset);
+        caret.Intersect(new Rect(textView.RenderSize));
+        _notice = new ToolTip
+        {
+            Content = message,
+            PlacementTarget = textView,
+            Placement = PlacementMode.Bottom,
+            PlacementRectangle = caret,
+            IsOpen = true,
+        };
+        _noticeTimer.Start();
+    }
+
+    private void CloseNotice()
+    {
+        _noticeTimer.Stop();
+        if (_notice is { } notice)
+            notice.IsOpen = false;
+        _notice = null;
     }
 
     // The editor breaks pasted and dropped lines with CRLF in a text with no break, whatever ending was chosen for it.
