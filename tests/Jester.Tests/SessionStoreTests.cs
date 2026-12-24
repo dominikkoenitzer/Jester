@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using Xunit;
 
 namespace Jester.Tests;
@@ -256,5 +257,30 @@ public class SessionStoreTests : IDisposable
         using var second = new SessionStore(_dir);
 
         Assert.Equal(stamp, second.ClaimOrphans().Single().Tabs.Single().Disk);
+    }
+
+    [Fact]
+    public void AnEmptySessionsFolderIsNoSession()
+    {
+        Directory.CreateDirectory(_dir);
+
+        using var store = new SessionStore(_dir);
+
+        Assert.False(store.HadSessions);
+    }
+
+    [Fact]
+    public void TheFolderIsMadeWhenTheSessionIsFirstWritten()
+    {
+        Directory.CreateDirectory(_dir);
+        string blocked = Path.Combine(_dir, "sessions");
+        File.WriteAllText(blocked, "a file where the folder belongs");
+        using var store = new SessionStore(blocked);
+        Assert.False(Write(store, Session("one")));
+
+        File.Delete(blocked);
+
+        Assert.True(Write(store, Session("two")));
+        Assert.Equal("two", JsonSerializer.Deserialize<SessionSnapshot>(File.ReadAllText(store.Path))!.Tabs.Single().Text);
     }
 }

@@ -386,4 +386,121 @@ public class FileEncodingTests : IDisposable
 
         Assert.NotEqual("utf-8", MainWindow.EncodingKey(encoding));
     }
+
+    private static byte[] SavedAgain(string path, string culture = "de-CH")
+    {
+        var (text, encoding) = WithCulture(culture, () => MainWindow.ReadFile(path));
+        MainWindow.SafeWrite(path, text, encoding, FileOps.Real);
+        return File.ReadAllBytes(path);
+    }
+
+    [Theory]
+    [InlineData("")]                 // nothing in it
+    [InlineData("EFBBBF")]           // only a UTF-8 byte-order mark
+    [InlineData("FFFE")]             // only a UTF-16 LE mark
+    [InlineData("FEFF")]             // only a UTF-16 BE mark
+    [InlineData("FFFE0000")]         // only a UTF-32 LE mark
+    [InlineData("0000FEFF")]         // only a UTF-32 BE mark
+    [InlineData("616263")]           // no line end at the end
+    [InlineData("610D0A62")]
+    [InlineData("610062")]           // a NUL byte
+    [InlineData("00")]
+    [InlineData("FC0062")]           // a NUL byte in an ANSI file
+    [InlineData("68006900")]         // UTF-16 LE without a mark
+    [InlineData("FC006800")]
+    [InlineData("00680069")]         // UTF-16 BE without a mark
+    [InlineData("61FF62")]           // not UTF-8 in the middle
+    [InlineData("61C32862")]
+    [InlineData("6162C3")]           // not UTF-8 at the very end
+    [InlineData("61E282")]
+    [InlineData("EFBBBF61FF")]       // not UTF-8 after a UTF-8 mark
+    [InlineData("0D")]               // one line break and nothing else
+    [InlineData("0A")]
+    [InlineData("0D0A")]
+    public void AnOddFileSavesBackToTheSameBytes(string hex)
+    {
+        byte[] bytes = Convert.FromHexString(hex);
+        string path = Write(bytes);
+
+        Assert.Equal(bytes, SavedAgain(path));
+    }
+
+    [Fact]
+    public void AnEmptyFileIsUtf8WithoutAMark()
+    {
+        var (text, encoding) = MainWindow.ReadFile(Write([]));
+
+        Assert.Equal("", text);
+        Assert.Equal("utf-8", MainWindow.EncodingKey(encoding));
+    }
+
+    [Theory]
+    [InlineData("EFBBBF", "utf-8-bom")]
+    [InlineData("FFFE", "utf-16le")]
+    [InlineData("FEFF", "utf-16be")]
+    public void AFileOfOnlyAByteOrderMarkIsEmptyTextInThatEncoding(string hex, string kind)
+    {
+        var (text, encoding) = MainWindow.ReadFile(Write(Convert.FromHexString(hex)));
+
+        Assert.Equal("", text);
+        Assert.Equal(kind, MainWindow.EncodingKey(encoding));
+    }
+
+    [Theory]
+    [InlineData("FFFE410042")]        // UTF-16 LE mark, then one byte too many
+    [InlineData("FFFE00D84100")]      // half a surrogate pair
+    [InlineData("FFFE410000DC")]
+    [InlineData("FEFF004142")]        // UTF-16 BE mark, then one byte too many
+    [InlineData("FFFE000000001100")]  // UTF-32 LE mark, then a number no character has
+    [InlineData("FFFE0000410000")]    // UTF-32 LE mark, then three bytes of four
+    public void AFileThatIsNotWholeUtf16OrUtf32SavesBackToTheSameBytes(string hex)
+    {
+        byte[] bytes = Convert.FromHexString(hex);
+        string path = Write(bytes);
+
+        Assert.Equal(bytes, SavedAgain(path));
+    }
+
+    [Fact]
+    public void WholeUtf16WithAReplacementCharacterStaysUtf16()
+    {
+        byte[] bytes = { 0xFF, 0xFE, 0x41, 0x00, 0xFD, 0xFF };
+        string path = Write(bytes);
+
+        var (text, encoding) = MainWindow.ReadFile(path);
+
+        Assert.Equal("A\uFFFD", text);
+        Assert.Equal("utf-16le", MainWindow.EncodingKey(encoding));
+        Assert.Equal(bytes, SavedAgain(path));
+    }
+
+    [Theory]
+    [InlineData("ja-JP", "FC0062")]      // Windows-932 has no character for FC 00
+    [InlineData("ja-JP", "61EDA080")]    // ED A0 reads as a character that is written back as FA BC
+    [InlineData("ja-JP", "EFBBBF61FF")]
+    [InlineData("zh-CN", "61C32862")]    // Windows-936 has no character for C3 28
+    [InlineData("zh-CN", "6162C3")]      // half a character at the very end
+    [InlineData("ko-KR", "6162C3")]
+    [InlineData("zh-TW", "6162C3")]
+    public void AnAnsiFileADoubleByteCodePageCannotKeepSavesBackToTheSameBytes(string culture, string hex)
+    {
+        byte[] bytes = Convert.FromHexString(hex);
+        string path = Write(bytes);
+
+        Assert.Equal(bytes, SavedAgain(path, culture));
+    }
+
+    [Fact]
+    public void AnAnsiFileADoubleByteCodePageCanKeepIsReadInThatCodePage()
+    {
+        // "日本" in Windows-932.
+        byte[] bytes = { 0x93, 0xFA, 0x96, 0x7B };
+        string path = Write(bytes);
+
+        var (text, encoding) = WithCulture("ja-JP", () => MainWindow.ReadFile(path));
+
+        Assert.Equal("日本", text);
+        Assert.Equal(932, encoding.CodePage);
+        Assert.Equal(bytes, SavedAgain(path, "ja-JP"));
+    }
 }

@@ -16,7 +16,8 @@ internal sealed class SessionStore : IDisposable
     private readonly string _directory;
     private readonly string _path;
     private readonly FileOps _files;
-    private readonly FileStream? _lock;
+    private readonly string _id;
+    private FileStream? _lock;
     private readonly object _writeGate = new();
     private readonly List<(string Path, FileStream Claim)> _adopted = new();
     private long _sequence;
@@ -32,24 +33,31 @@ internal sealed class SessionStore : IDisposable
     {
         _directory = directory;
         _files = files;
-        HadSessions = Directory.Exists(directory);
+        HadSessions = HeldASession(directory);
 
-        string id = Guid.NewGuid().ToString("N");
-        _path = System.IO.Path.Combine(directory, id + ".json");
+        _id = Guid.NewGuid().ToString("N");
+        _path = System.IO.Path.Combine(directory, _id + ".json");
         try
         {
             Directory.CreateDirectory(directory);
-            _lock = TryLock(id);
+            _lock = TryLock(_id);
         }
         catch
         {
-            // Without the folder nothing can be kept; Write reports that by returning false.
+            // The folder is not there yet; Write makes it when the session is first written.
         }
     }
 
     /// <summary>Whether a session was ever stored here. Before that, the file list in
     /// settings.json is the only session there is.</summary>
     public bool HadSessions { get; }
+
+    // A folder holding no session file is no session: the file list in settings.json is still the only one there is.
+    private static bool HeldASession(string directory)
+    {
+        try { return Directory.EnumerateFiles(directory, "*.json").Any(); }
+        catch { return false; }
+    }
 
     /// <summary>This window's session file.</summary>
     public string Path => _path;
@@ -113,6 +121,9 @@ internal sealed class SessionStore : IDisposable
             string temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
+                // The folder may have been missing at start, or gone since: make it and take the lock then.
+                Directory.CreateDirectory(_directory);
+                _lock ??= TryLock(_id);
                 _files.WriteText(temp, JsonSerializer.Serialize(snapshot));
                 _files.Move(temp, _path, overwrite: true);
                 _written = sequence;

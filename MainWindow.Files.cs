@@ -234,16 +234,30 @@ public partial class MainWindow
             Encoding encoding = ReferenceEquals(reader.CurrentEncoding, strictUtf8)
                 ? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
                 : reader.CurrentEncoding;
-            return (text, encoding);
+            // The UTF-16 and UTF-32 decoders put U+FFFD where the bytes are not whole, and saving would write it over them.
+            if (ReferenceEquals(reader.CurrentEncoding, strictUtf8) || Keeps(encoding, text, bytes.AsSpan(encoding.Preamble.Length)))
+                return (text, encoding);
         }
         catch (DecoderFallbackException)
         {
             // Not UTF-8. Decoding it as UTF-8 anyway turned every invalid byte into U+FFFD,
             // and saving then wrote EF BF BD over the original character.
-            Encoding ansi = AnsiEncoding();
-            return (ansi.GetString(bytes), ansi);
         }
+
+        Encoding ansi = AnsiEncoding();
+        string ansiText = ansi.GetString(bytes);
+        // A double-byte code page has bytes it cannot give back; Windows-1252 keeps every byte.
+        if (!Keeps(ansi, ansiText, bytes))
+        {
+            ansi = Windows1252();
+            ansiText = ansi.GetString(bytes);
+        }
+        return (ansiText, ansi);
     }
+
+    /// <summary>Whether saving the text in the encoding gives these bytes back.</summary>
+    private static bool Keeps(Encoding encoding, string text, ReadOnlySpan<byte> bytes) =>
+        encoding.GetBytes(text).AsSpan().SequenceEqual(bytes);
 
     /// <summary>Reads a text file in the encoding the user chose rather than the detected one.</summary>
     internal static (string Text, Encoding Encoding) ReadFile(string path, Encoding encoding) =>
@@ -430,6 +444,7 @@ public partial class MainWindow
 
         _recentFiles.RemoveAll(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase));
         _recentFiles.Insert(0, full);
+        _settings.FileOpened(full);
         if (_recentFiles.Count > MaxRecentFiles)
             _recentFiles.RemoveRange(MaxRecentFiles, _recentFiles.Count - MaxRecentFiles);
 
