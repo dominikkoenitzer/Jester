@@ -948,4 +948,54 @@ public class AppSettingsTests : IDisposable
 
         Assert.Equal(18, AppSettings.LoadFrom(_path).FontSize);
     }
+
+    // A field left out at start must not be kept from the file by the merge, or every start reads it again and fails.
+    [Theory]
+    [InlineData("Zoom", "\"2\"")]
+    [InlineData("WindowWidth", "1e999")]
+    public void AFieldThatCouldNotBeReadIsNotWrittenBack(string field, string value)
+    {
+        WriteChangedWith(field, value);
+        AppSettings.LoadFrom(_path).SaveTo(_path);
+        File.Delete(_path + ".unreadable");
+
+        var again = AppSettings.LoadFrom(_path);
+
+        Assert.False(File.Exists(_path + ".unreadable"));
+        Assert.Equal(ChangedExcept(field), JsonSerializer.Serialize(again));
+    }
+
+    [Fact]
+    public void ANameGivenTwiceBesideAWrongTypeCostsOnlyThatField()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(_path, "{ \"Zoom\": \"2\", \"FontSize\": 13, \"Bold\": true, \"FontSize\": 15 }");
+
+        var loaded = AppSettings.LoadFrom(_path);
+
+        Assert.Equal(15, loaded.FontSize);
+        Assert.True(loaded.Bold);
+        Assert.Equal(1, loaded.Zoom);
+    }
+
+    [Fact]
+    public void BothWindowsNewFilesAreKeptWhenTheListIsFull()
+    {
+        var start = new AppSettings();
+        for (int i = 1; i <= 10; i++)
+            start.RecentFiles.Add($"k{i}.txt");
+        start.SaveTo(_path);
+        var first = AppSettings.LoadFrom(_path);
+        var second = AppSettings.LoadFrom(_path);
+
+        second.RecentFiles = new[] { "second.txt" }.Concat(second.RecentFiles.Take(9)).ToList();
+        second.FileOpened("second.txt");
+        second.SaveTo(_path);
+        first.RecentFiles = new[] { "first.txt" }.Concat(first.RecentFiles.Take(9)).ToList();
+        first.FileOpened("first.txt");
+        first.SaveTo(_path);
+
+        var expected = new[] { "first.txt", "second.txt" }.Concat(Enumerable.Range(1, 8).Select(i => $"k{i}.txt"));
+        Assert.Equal(expected, AppSettings.LoadFrom(_path).RecentFiles);
+    }
 }

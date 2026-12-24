@@ -115,14 +115,27 @@ internal sealed class AppSettings
     // One value of the wrong type must not cost the settings beside it; a field that cannot be read alone is left out.
     private static AppSettings? ReadableFields(string json)
     {
-        if (JsonNode.Parse(json) is not JsonObject fields)
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
             return null;
+        // A name given twice keeps its last value, as the whole-file read does; a parsed JsonObject throws on it.
+        var fields = new JsonObject();
+        foreach (var property in document.RootElement.EnumerateObject())
+            fields[property.Name] = JsonNode.Parse(property.Value.GetRawText());
         foreach (string name in fields.Select(field => field.Key).ToList())
         {
-            try { new JsonObject { [name] = fields[name]?.DeepClone() }.Deserialize<AppSettings>(Reading); }
-            catch (JsonException) { fields.Remove(name); }
+            if (!Readable(name, fields[name]))
+                fields.Remove(name);
         }
         return fields.Deserialize<AppSettings>(Reading);
+    }
+
+    // Whether this one field reads alone as this version reads it.
+    private static bool Readable(string name, JsonNode? value)
+    {
+        try { new JsonObject { [name] = value?.DeepClone() }.Deserialize<AppSettings>(Reading); }
+        catch (JsonException) { return false; }
+        return true;
     }
 
     // A hand-edited file can hold null for a list or an entry; read those as missing.
@@ -188,7 +201,8 @@ internal sealed class AppSettings
         {
             bool changedHere = _lastKnown is null || !JsonNode.DeepEquals(_lastKnown[field.Key], field.Value)
                 || (field.Key == nameof(RecentFiles) && _opened.Count > 0);
-            if (changedHere || !merged.ContainsKey(field.Key))
+            // A value on disk this version cannot read is left out at every start, so keeping it would never heal the file.
+            if (changedHere || !merged.ContainsKey(field.Key) || !Readable(field.Key, merged[field.Key]))
                 merged[field.Key] = field.Value?.DeepClone();
         }
         if (theirRecent is not null && merged[nameof(RecentFiles)] is JsonArray ourRecent)
@@ -215,7 +229,11 @@ internal sealed class AppSettings
     {
         var added = Names(theirs).Except(Names(known), StringComparer.OrdinalIgnoreCase);
         var dropped = Names(known).Except(Names(theirs), StringComparer.OrdinalIgnoreCase).Except(_opened, StringComparer.OrdinalIgnoreCase);
-        var kept = Names(ours).Except(dropped, StringComparer.OrdinalIgnoreCase).Union(added, StringComparer.OrdinalIgnoreCase);
+        // What either window opened since is newer than the rest, so the limit cuts the older names first.
+        var knownNames = Names(known).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var newHere = Names(ours).Where(file => !knownNames.Contains(file) || _opened.Contains(file, StringComparer.OrdinalIgnoreCase));
+        var kept = newHere.Union(added, StringComparer.OrdinalIgnoreCase)
+            .Union(Names(ours).Except(dropped, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
         var list = new JsonArray();
         foreach (string file in kept.Take(Math.Max(MaxRecentFiles, Math.Max(ours.Count, theirs.Count))))
             list.Add(file);
