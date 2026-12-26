@@ -59,8 +59,9 @@ internal static class FileIdentity
             if (!seen.Add(current) || seen.Count > MaxLinks)
                 throw new LinkCycleException();
             link = Qualified(link);
-            // The system follows a relative link from the folder the link is really in, not from the name it was reached by.
-            current = Path.IsPathFullyQualified(link) ? Path.GetFullPath(link) : Path.GetFullPath(link, RealFolder(Path.GetDirectoryName(current)!));
+            // The system follows a relative link from the folder a folder link leads to, but from a junction's own place.
+            current = Path.IsPathFullyQualified(link) ? Path.GetFullPath(link)
+                : Path.GetFullPath(link, RealFolder(Path.GetDirectoryName(current)!, keepJunctions: true));
         }
         // A path without a link stays as it was written, so a mapped drive keeps its letter.
         if (seen.Count == 0)
@@ -81,8 +82,9 @@ internal static class FileIdentity
 
     /// <summary>The folder with each link in it replaced by where it leads, from the top down, as the system walks it; as
     /// written when that fails. Windows says that a folder link is there also when the folder it leads to is not, so
-    /// whether a folder or its drive is there is asked of this one.</summary>
-    internal static string RealFolder(string folder)
+    /// whether a folder or its drive is there is asked of this one. With <paramref name="keepJunctions"/> a junction stays as
+    /// written, as it does in the name the system follows a relative link from.</summary>
+    internal static string RealFolder(string folder, bool keepJunctions = false)
     {
         try
         {
@@ -100,7 +102,7 @@ internal static class FileIdentity
                 }
                 string next = Path.Combine(real, part);
                 string? link = new DirectoryInfo(next).LinkTarget is { } target ? Qualified(target) : null;
-                if (link is null)
+                if (link is null || keepJunctions && IsJunction(next))
                 {
                     real = next;
                     continue;
@@ -137,6 +139,13 @@ internal static class FileIdentity
     /// names without the \\?\ in front.</summary>
     internal static string Qualified(string link) =>
         link.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase) ? @"\\?\" + link : link;
+
+    // A junction or a mounted disk; .NET gives the target of these and of a folder link alike.
+    private static bool IsJunction(string folder)
+    {
+        using var find = FindFirstFileW(folder, out var found);
+        return !find.IsInvalid && (found.Attributes & (uint)FileAttributes.ReparsePoint) != 0 && found.ReparseTag == MountPointTag;
+    }
 
     private static string[] Parts(string path) =>
         path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
@@ -202,6 +211,34 @@ internal static class FileIdentity
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint length, uint flags);
+
+    private const uint MountPointTag = 0xA0000003;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern FindHandle FindFirstFileW(string path, out FindData found);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool FindClose(IntPtr find);
+
+    private sealed class FindHandle() : SafeHandleZeroOrMinusOneIsInvalid(ownsHandle: true)
+    {
+        protected override bool ReleaseHandle() => FindClose(handle);
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct FindData
+    {
+        public uint Attributes;
+        public uint CreationTimeLow, CreationTimeHigh;
+        public uint LastAccessTimeLow, LastAccessTimeHigh;
+        public uint LastWriteTimeLow, LastWriteTimeHigh;
+        public uint FileSizeHigh, FileSizeLow;
+        public uint ReparseTag, Reserved;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
+        public string ShortName;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct ByHandleFileInformation
