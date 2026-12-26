@@ -131,7 +131,7 @@ public class LinkRuleTests : IDisposable
         FolderLink(In("real", "proj", "docs"), Path.Combine("..", "shared"));
         Junction(In("alias", "proj"), In("real", "proj"));
         Directory.CreateDirectory(In("real", "shared"));
-        Assert.False(Directory.EnumerateFileSystemEntries(In("alias")).Any(entry => entry.EndsWith("shared")));
+        Assert.False(Directory.Exists(In("alias", "shared")));
         Assert.Throws<DirectoryNotFoundException>(() => File.WriteAllText(In("alias", "proj", "docs", "a.txt"), "x"));
 
         Assert.Equal(In("alias", "shared"), FileIdentity.RealFolder(In("alias", "proj", "docs")));
