@@ -302,15 +302,21 @@ public partial class MainWindow : ThemedWindow
     /// like text, then what could not be opened, so that no box comes on top of another.</summary>
     private void StartupQuestions()
     {
-        if (_changedAtStart is { } changed)
-            MessageBox.Show(this, changed, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
-        // A file that does not look like text gets the question a file opened later gets.
-        if (_askAtStart.Count > 0)
-            AskAboutStartupFiles();
-        if (StartupMessage(_startFailures, _unreachedNamed, _session.Unread, _carried) is { } failed)
-            MessageBox.Show(this, failed, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
-        // Files changed on disk meanwhile are asked about only now, so that no question comes on top of these.
-        _startAsked = true;
+        try
+        {
+            if (_changedAtStart is { } changed)
+                MessageBox.Show(this, changed, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            // A file that does not look like text gets the question a file opened later gets.
+            if (_askAtStart.Count > 0)
+                AskAboutStartupFiles();
+            if (StartupMessage(_startFailures, _unreachedNamed, _session.Unread, _carried) is { } failed)
+                MessageBox.Show(this, failed, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            // Files changed on disk meanwhile are asked about only now, so that no question comes on top of these.
+            _startAsked = true;
+        }
         CheckFilesOnDisk();
     }
 

@@ -221,26 +221,21 @@ internal sealed class SessionStore : IDisposable
         sessions.Where(s => s.LeftOut is null || s.LeftOut.All(l => l.Own is null || readWhole.ContainsKey(l.Own)))
             .SelectMany(s => s.Superseded ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The texts the newest file of an id left out, taken from its older whole files. A text that lies whole in the own
-    /// file named for it comes from there; where it is not certain which text is meant, as for an Untitled tab, both come back.</summary>
+    /// <summary>The texts the newest file of an id may have left out, taken from its older whole files, unless they lie whole in an
+    /// own file it names. The path of a tab left out does not tell which text is meant, as a reload moves a text to another tab and
+    /// a write captured before it may be stored after: a text closed since may come back once, so that none is lost.</summary>
     internal static List<SessionTab> Taken(SessionSnapshot winner, IEnumerable<SessionSnapshot> others, IReadOnlyDictionary<string, SessionSnapshot> won)
     {
         var taken = new List<SessionTab>();
         if (winner.LeftOut is { Count: 0 })
             return taken;
         var present = winner.Tabs.Select(t => t.Text).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        foreach (var tab in others.SelectMany(o => o.Tabs).Where(t => t.Text is not null && !present.Contains(t.Text)))
-        {
-            // A session from before the tabs left out were named may have left out any of them.
-            var meant = winner.LeftOut?.Where(l => tab.Path is null ? l.Path is null : string.Equals(l.Path, tab.Path, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (meant is { Count: 0 })
-                continue;
-            if (meant is not null && meant.Any(l => l.Own is { } own && won.TryGetValue(own, out var kept)
-                && kept.Tabs.Any(k => string.Equals(k.Text, tab.Text, StringComparison.Ordinal))))
-                continue;
-            if (present.Add(tab.Text!))
+        foreach (var left in winner.LeftOut ?? [])
+            if (left.Own is { } own && won.TryGetValue(own, out var kept))
+                present.UnionWith(kept.Tabs.Select(t => t.Text).OfType<string>());
+        foreach (var tab in others.SelectMany(o => o.Tabs))
+            if (tab.Text is not null && present.Add(tab.Text))
                 taken.Add(tab);
-        }
         return taken;
     }
 

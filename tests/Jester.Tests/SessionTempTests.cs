@@ -111,6 +111,39 @@ public class SessionTempTests : IDisposable
         Assert.Equal(["kept", "older version", "stored version"], Texts(store.ClaimOrphans()));
     }
 
+    /// <summary>A reload moves a text to an Untitled tab, and the write after it fails and leaves its temp file, which names the
+    /// text without its path. A write captured before the reload then stores a newer version than the own file has, or had.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATextALateWriteStoredComesBackBesideANewerTempFileThatNamesItWithoutItsPath(bool ownFileStays)
+    {
+        object tab = new(), untitled = new();
+        string path = Path.Combine(_dir, "a.txt");
+        var disk = new HeldFiles();
+        string temp;
+        using (var store = new SessionStore(_dir, disk, TenCharacters))
+        {
+            Assert.True(store.Write(Edited(path, "v1"), store.NextSequence(), [tab]).Written);
+            long late = store.NextSequence();
+            store.Moved(tab, untitled, store.NextSequence());
+
+            disk.Refused = file => file == store.Path || file.EndsWith(".tmp", StringComparison.Ordinal);
+            Assert.False(store.Write(Edited(null, "v3, too large to keep"), store.NextSequence(), [untitled]).Written);
+            temp = Assert.Single(Directory.GetFiles(_dir, "*.tmp"));
+            string own = Assert.Single(Directory.GetFiles(_dir, "*.json"), file => file != store.Path);
+
+            disk.Refused = file => file == temp || (ownFileStays && file == own);
+            Assert.True(store.Write(Edited(path, "v2"), late, [tab]).Written);
+            Assert.Equal(ownFileStays, File.Exists(own));
+        }
+        Assert.True(File.Exists(temp));
+
+        using var next = new SessionStore(_dir);
+        string?[] expected = ownFileStays ? ["v1", "v2"] : ["v2"];
+        Assert.Equal(expected, Texts(next.ClaimOrphans()));
+    }
+
     [Fact]
     public void WhileAnotherWindowHoldsTheLockTheTempFileStays()
     {
@@ -242,6 +275,12 @@ public class SessionTempTests : IDisposable
 
     private static SessionSnapshot Snapshot(string text) => new() { SavedUtc = DateTime.UtcNow, Tabs = { new SessionTab { Text = text } } };
 
+    private static SessionSnapshot Edited(string? path, string text) =>
+        new() { SavedUtc = DateTime.UtcNow, Tabs = { new SessionTab { Path = path, Text = text } } };
+
+    private static string TenCharacters(SessionSnapshot snapshot) =>
+        snapshot.Tabs.Any(t => t.Text?.Length > 10) ? throw new ArgumentException("Too large.") : JsonSerializer.Serialize(snapshot);
+
     private static List<string?> Texts(List<SessionSnapshot> claimed) =>
         SessionState.Merge(claimed).Tabs.Select(t => t.Text).Order().ToList();
 
@@ -253,6 +292,26 @@ public class SessionTempTests : IDisposable
             if (string.Equals(path, refused, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The file is in use.");
             base.Delete(path);
+        }
+    }
+
+    /// <summary>A disk that refuses to replace or delete the files named, as Windows does while another program holds them.</summary>
+    private sealed class HeldFiles : FileOps
+    {
+        public Func<string, bool> Refused { get; set; } = _ => false;
+
+        public override void Delete(string path)
+        {
+            if (Refused(path))
+                throw new IOException("The file is in use.");
+            base.Delete(path);
+        }
+
+        public override void Move(string source, string target, bool overwrite)
+        {
+            if (Refused(target))
+                throw new IOException("The file is in use.");
+            base.Move(source, target, overwrite);
         }
     }
 
