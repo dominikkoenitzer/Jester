@@ -72,7 +72,7 @@ public class ContentChangeTests : IDisposable
             var clean = Open(path);
             var edited = Open(path);
             Edit(edited, "my words");
-            File.WriteAllText(path, "wordz");
+            Change(path, "wordz");
 
             Assert.All(MainWindow.RecheckFiles([clean, edited]), seen => Assert.Equal(DiskLook.Changed, seen.Look));
         });
@@ -197,7 +197,7 @@ public class ContentChangeTests : IDisposable
         {
             var tab = Open(path);
             Edit(tab, "my words");
-            File.WriteAllText(path, "wordz");
+            Change(path, "wordz");
 
             Assert.Throws<FileChangedOnDiskException>(() => MainWindow.WriteTab([tab], tab, path, FileOps.Real));
             Assert.Equal("wordz", File.ReadAllText(path));
@@ -264,7 +264,7 @@ public class ContentChangeTests : IDisposable
         string path = Write("a.txt", "words");
         MainWindow.ReadFile(path, out byte[] hash);
         var stored = new SessionTab { Path = path, Text = "my words", Disk = DiskStamp.Of(path), Hash = hash };
-        File.WriteAllText(path, "wordz");
+        Change(path, "wordz");
 
         StaThread.Run(() => Assert.True(MainWindow.RestoredChanged(stored, new DocumentTab { FilePath = path })));
     }
@@ -338,6 +338,13 @@ public class ContentChangeTests : IDisposable
         tab.Editor.Text = text;
         tab.IsDirty = true;
         tab.FileGone = false;
+    }
+
+    // Two writes in a row can get one and the same time, so the second one is given a later time.
+    private static void Change(string path, string text)
+    {
+        File.WriteAllText(path, text);
+        Touch(path);
     }
 
     // What a sync program does: a new time, the same bytes.
