@@ -22,7 +22,7 @@
         <TextBlock Grid.Row="0" Grid.Column="0" Text="Font:" Margin="0,0,0,4" />
         <TextBlock Grid.Row="0" Grid.Column="1" Text="Size:" Margin="10,0,0,4" />
 
-        <ListBox x:Name="FamilyList" Grid.Row="1" Grid.Column="0"
+        <ListBox x:Name="FamilyList" AutomationProperties.Name="Font" Grid.Row="1" Grid.Column="0"
                  DisplayMemberPath="Source"
                  SelectionChanged="Selection_Changed" />
 
@@ -31,9 +31,9 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <TextBox x:Name="SizeBox" Grid.Row="0" Margin="0,0,0,4"
+            <TextBox x:Name="SizeBox" AutomationProperties.Name="Size" Grid.Row="0" Margin="0,0,0,4"
                      TextChanged="SizeBox_TextChanged" />
-            <ListBox x:Name="SizeList" Grid.Row="1" SelectionChanged="SizeList_SelectionChanged" />
+            <ListBox x:Name="SizeList" AutomationProperties.Name="Size" Grid.Row="1" SelectionChanged="SizeList_SelectionChanged" />
         </Grid>
 
         <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,10,0,0">
