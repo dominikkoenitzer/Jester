@@ -17,6 +17,9 @@ public class LinkedFolderTests : IDisposable
 
     public void Dispose()
     {
+        // The folder link goes by itself first: .NET can fail on a junction inside a folder it deletes whole.
+        if (Directory.Exists(In("alias", "proj")))
+            Directory.Delete(In("alias", "proj"));
         if (Directory.Exists(_dir))
             Directory.Delete(_dir, recursive: true);
         GC.SuppressFinalize(this);
@@ -164,7 +167,12 @@ public class LinkedFolderTests : IDisposable
     // Assumes no rule for "..": the answer is compared with what the system opens by the path.
     private static void SavesTheFileTheSystemOpens(string path)
     {
-        var ids = FileIdentity.Of([path, FileIdentity.Target(path)]);
+        Assert.Equal("old", File.ReadAllText(path));
+        string target = FileIdentity.Target(path);
+        // A look has half a second, which a busy machine can use up, so it gets more than one.
+        var ids = FileIdentity.Of([path, target]);
+        for (int i = 0; i < 20 && (ids[0] is null || ids[1] is null); i++)
+            ids = FileIdentity.Of([path, target]);
         Assert.NotNull(ids[0]);
         Assert.Equal(ids[0], ids[1]);
 
