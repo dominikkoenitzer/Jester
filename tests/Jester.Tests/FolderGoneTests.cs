@@ -1,6 +1,8 @@
-using System.Diagnostics;
+using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using Xunit;
 
 namespace Jester.Tests;
@@ -138,28 +140,28 @@ public class FolderGoneTests : IDisposable
     {
         string far = Path.GetDirectoryName(NoDrive.File(_dir, "a.txt"))!;
         string folder = Path.Combine(_dir, "data");
-        using (var mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{folder}\" \"{far}\"")
+        FolderJunction.Make(folder, far);
+        try
         {
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-        })!)
-        {
-            mklink.WaitForExit();
-            Assert.Equal(0, mklink.ExitCode);
+            Assert.Equal(far, new DirectoryInfo(folder).LinkTarget);
+            string path = Path.Combine(folder, "a.txt");
+
+            StaThread.Run(() =>
+            {
+                var tab = Clean("words", path);
+                tab.Disk = new DiskStamp(1, 5);
+
+                var (_, look, _) = Assert.Single(MainWindow.RecheckFiles([tab]));
+
+                Assert.Equal(DiskLook.Unknown, look);
+                Assert.False(tab.IsDirty);
+            });
         }
-        string path = Path.Combine(folder, "a.txt");
-
-        StaThread.Run(() =>
+        finally
         {
-            var tab = Clean("words", path);
-            tab.Disk = new DiskStamp(1, 5);
-
-            var (_, look, _) = Assert.Single(MainWindow.RecheckFiles([tab]));
-
-            Assert.Equal(DiskLook.Unknown, look);
-            Assert.False(tab.IsDirty);
-        });
+            // Only the link goes: a delete that is not recursive does not follow it.
+            Directory.Delete(folder);
+        }
     }
 
     [Fact]
@@ -317,4 +319,57 @@ internal static class NoDrive
     {
         public override bool FolderExists(string path) => false;
     }
+}
+
+/// <summary>Makes a new folder a junction, as mklink /J does, but also to a drive that is not there, which mklink
+/// refuses. Needs no right that making the folder does not need.</summary>
+internal static class FolderJunction
+{
+    public static void Make(string folder, string target)
+    {
+        byte[] data = ReparseData(target);
+        Directory.CreateDirectory(folder);
+        using var handle = CreateFileW(folder, GenericWrite, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open,
+            BackupSemantics | OpenReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid)
+            throw new Win32Exception();
+        if (!DeviceIoControl(handle, SetReparsePoint, data, data.Length, IntPtr.Zero, 0, out _, IntPtr.Zero))
+            throw new Win32Exception();
+    }
+
+    // A REPARSE_DATA_BUFFER for a mount point: the target as the system opens it, then as it is shown, each ending in a null
+    // character that its length does not count.
+    private static byte[] ReparseData(string target)
+    {
+        byte[] opened = Encoding.Unicode.GetBytes(@"\??\" + target + "\0");
+        byte[] shown = Encoding.Unicode.GetBytes(target + "\0");
+        using var data = new MemoryStream();
+        using var writer = new BinaryWriter(data);
+        writer.Write(MountPointTag);
+        writer.Write((ushort)(4 * sizeof(ushort) + opened.Length + shown.Length));
+        writer.Write((ushort)0);
+        writer.Write((ushort)0);
+        writer.Write((ushort)(opened.Length - sizeof(char)));
+        writer.Write((ushort)opened.Length);
+        writer.Write((ushort)(shown.Length - sizeof(char)));
+        writer.Write(opened);
+        writer.Write(shown);
+        writer.Flush();
+        return data.ToArray();
+    }
+
+    private const uint MountPointTag = 0xA0000003;
+    private const uint SetReparsePoint = 0x000900A4;
+    private const uint GenericWrite = 0x40000000;
+    // The two flags without which a folder, and a link itself, cannot be opened.
+    private const uint BackupSemantics = 0x02000000;
+    private const uint OpenReparsePoint = 0x00200000;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share, IntPtr security, FileMode mode,
+        uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(SafeFileHandle handle, uint code, byte[] input, int inputLength, IntPtr output,
+        int outputLength, out uint returned, IntPtr overlapped);
 }
