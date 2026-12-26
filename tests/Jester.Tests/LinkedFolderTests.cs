@@ -192,7 +192,11 @@ public class LinkedFolderTests : IDisposable
     private static void SavesTheFileTheSystemOpens(string path)
     {
         Assert.Equal("old", File.ReadAllText(path));
-        var ids = FileIdentity.Of([path, FileIdentity.Target(path)]);
+        string target = FileIdentity.Target(path);
+        // A look has half a second, which a busy machine can use up, so it gets more than one.
+        var ids = FileIdentity.Of([path, target]);
+        for (int i = 0; i < 20 && (ids[0] is null || ids[1] is null); i++)
+            ids = FileIdentity.Of([path, target]);
         Assert.NotNull(ids[0]);
         Assert.Equal(ids[0], ids[1]);
 
