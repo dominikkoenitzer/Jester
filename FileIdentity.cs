@@ -35,6 +35,48 @@ internal static class FileIdentity
         catch { return path; }
     }
 
+    /// <summary>The file a path names in the end: the last target of a symbolic link, else the full path,
+    /// also for a reparse point that is no link, like a placeholder of a cloud folder. A link that leads
+    /// back to itself throws <see cref="LinkCycleException"/>.</summary>
+    public static string Target(string path)
+    {
+        string current = Path.GetFullPath(path);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (true)
+        {
+            var info = new FileInfo(current);
+            // Most files are no reparse point at all, which their attributes tell without opening them.
+            if (info.Exists && !info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                return current;
+            string? link;
+            // A target that cannot be reached is where the save goes, and fails, not a circle.
+            try { link = info.LinkTarget; }
+            catch { return current; }
+            if (link is null)
+                return current;
+            if (!seen.Add(current) || seen.Count > MaxLinks)
+                throw new LinkCycleException();
+            current = Path.GetFullPath(link, Path.GetDirectoryName(current)!);
+        }
+    }
+
+    // Windows follows no more links than this in one path either.
+    private const int MaxLinks = 63;
+
+    /// <summary>How many names the file has, or null when that cannot be told.</summary>
+    public static uint? Names(string path)
+    {
+        try
+        {
+            using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return GetFileInformationByHandle(handle, out var info) ? info.NumberOfLinks : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static (ulong Volume, ulong File)? Read(string path)
     {
         try { return WindowsIdentity(path); }

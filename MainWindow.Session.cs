@@ -24,9 +24,12 @@ public partial class MainWindow
         _session.Dispose();
     }
 
-    private SessionSnapshot CaptureSession()
+    private SessionSnapshot CaptureSession() => CaptureSession(_docs, Tabs.SelectedIndex, DateTime.UtcNow);
+
+    /// <summary>The session of the given tabs, as it is written.</summary>
+    internal static SessionSnapshot CaptureSession(IReadOnlyList<DocumentTab> docs, int selectedIndex, DateTime savedUtc)
     {
-        var tabs = _docs.Select(d => SessionState.Capture(
+        var tabs = docs.Select(d => SessionState.Capture(
             d.FilePath,
             // A saved file is kept as its path, so its text is not copied out at all. An
             // unsaved one is read once per write, never per keystroke.
@@ -34,9 +37,15 @@ public partial class MainWindow
             d.IsDirty,
             d.Editor.CaretOffset,
             d.Encoding,
-            d.Disk)).ToList();
-        return SessionState.Snapshot(tabs, Tabs.SelectedIndex, DateTime.UtcNow);
+            d.Disk,
+            d.Hash)).ToList();
+        return SessionState.Snapshot(tabs, selectedIndex, savedUtc);
     }
+
+    /// <summary>Before the last session is written: a clean tab whose file is gone becomes unsaved,
+    /// so that the session keeps its text, and one unsaved only for that is saved again once it is back.</summary>
+    internal static void RecheckBeforeSessionEnds(IEnumerable<DocumentTab> docs) =>
+        RecheckFiles(docs.Where(d => d.FilePath is not null && !d.ChangedOnDisk && (!d.IsDirty || d.FileGone)).ToList());
 
     /// <summary>Writes the session now, on this thread. False when it could not be written.</summary>
     private bool SaveSession()
@@ -87,9 +96,9 @@ public partial class MainWindow
         var changed = _docs.Where(d => d.ChangedOnDisk).Select(d => d.FilePath!).ToList();
         if (changed.Count > 0)
             Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => MessageBox.Show(this,
-                "These files changed on disk after your last unsaved edits to them:\n\n" +
+                "These files changed or were deleted on disk after your last unsaved edits to them:\n\n" +
                 string.Join("\n", changed) +
-                "\n\nYour edits are open, marked \"changed on disk\". Saving one replaces the version on disk.",
+                "\n\nYour edits are open, marked \"changed on disk\". Saving one asks first.",
                 AppName, MessageBoxButton.OK, MessageBoxImage.Warning));
 
         return SessionState.RestoredActive(opened, session.ActiveTab);
@@ -110,10 +119,23 @@ public partial class MainWindow
         LoadInto(tab, stored.Text!, stored.Path, SessionState.ToEncoding(stored.CodePage, stored.Bom));
         // The edits were made against this version of the file, not the one on disk now.
         tab.Disk = stored.Disk;
+        tab.Hash = stored.Hash;
         tab.IsDirty = true;
-        tab.ChangedOnDisk = stored.Path is not null && SessionState.ChangedOnDisk(stored, DiskStamp.Of(stored.Path));
+        tab.ChangedOnDisk = stored.Path is not null && RestoredChanged(stored, tab);
         RestoreCaret(tab.View, stored.Caret);
         return true;
+    }
+
+    /// <summary>Whether the file of restored unsaved edits changed on disk since they began. When only its
+    /// time changed, the hash of its bytes tells, and the tab takes the new stamp.</summary>
+    internal static bool RestoredChanged(SessionTab stored, DocumentTab tab)
+    {
+        var (look, now) = LookAt(stored.Path!, stored.Disk, null, tab.Encoding, stored.Hash);
+        // Without a stamp and with no file to be seen, nothing tells what a save would go over.
+        if (look != DiskLook.Same)
+            return SessionState.ChangedOnDisk(stored, now) || stored.Disk is null;
+        tab.Disk = now;
+        return false;
     }
 
     private static void RestoreCaret(EditorView view, int caret)

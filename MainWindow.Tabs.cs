@@ -35,8 +35,8 @@ public partial class MainWindow
     }
 
     /// <summary>Puts the text in the tab. <paramref name="read"/> is the file's stamp from before it was
-    /// read, so a change made while it was read still counts as a change.</summary>
-    private void LoadInto(DocumentTab tab, string text, string? path, Encoding encoding, DiskStamp? read = null)
+    /// read, so a change made while it was read still counts as a change, and <paramref name="hash"/> that of the bytes read.</summary>
+    private void LoadInto(DocumentTab tab, string text, string? path, Encoding encoding, DiskStamp? read = null, byte[]? hash = null)
     {
         _isLoadingFile = true;
         // Also puts the caret at the start and begins a new undo history.
@@ -48,7 +48,10 @@ public partial class MainWindow
         tab.FilePath = path;
         tab.Encoding = encoding;
         tab.Disk = path is null ? null : read ?? DiskStamp.Of(path);
+        tab.Hash = path is null ? null : hash;
         tab.ChangedOnDisk = false;
+        tab.FileGone = false;
+        tab.EncodingChosen = false;
         tab.IsDirty = false;
     }
 

@@ -58,7 +58,7 @@ One session per Jester window, so several windows never overwrite each other:
 - `<id>.lock`: exists while that window runs. Windows deletes it when the window closes, also after a crash.
 - `<id>.json.<random>.tmp`: present for a moment while a session is written.
 
-A window writes its session about 2 seconds after the last change, at the latest about 12 seconds after the first one while typing goes on, when it closes, and when Windows shuts down. On start, a window takes over every session whose window is no longer running, opens their tabs (oldest session first), and deletes those files once its own session is written. A saved file open in several sessions comes back once. When two sessions hold unsaved edits to the same file, the newest stays on the file and the older edits come back as Untitled tabs.
+A window writes its session about 2 seconds after the last change, at the latest about 12 seconds after the first one while typing goes on, when it closes, and when Windows shuts down. Before those last two writes it looks for files deleted by another program, so a tab without edits whose file is gone from a folder that is still there keeps its text in the session. On start, a window takes over every session whose window is no longer running, opens their tabs (oldest session first), and deletes those files once its own session is written. A saved file open in several sessions comes back once. When two sessions hold unsaved edits to the same file, the newest stays on the file and the older edits come back as Untitled tabs.
 
 Each `<id>.json` is compact JSON:
 
@@ -74,6 +74,7 @@ Each `<id>.json` is compact JSON:
       "CodePage": 65001,
       "Bom": false,
       "Disk": { "LastWriteUtcTicks": 639000000000000000, "Length": 2048 },
+      "Hash": null,
       "IsDirty": false
     }
   ]
@@ -88,7 +89,8 @@ Each `<id>.json` is compact JSON:
 | `Text` | The unsaved text, or `null` for a saved file, which is read from disk on start. |
 | `Caret` | Caret position as a character offset. |
 | `CodePage`, `Bom` | The tab's encoding: 65001 UTF-8, 1200 UTF-16 LE, 1201 UTF-16 BE, 12000 and 12001 UTF-32, any other number a Windows code page. `Bom` says whether a byte-order mark is written. |
-| `Disk` | Time stamp and size of the file when the unsaved edits began, used to flag a file that changed on disk since. |
+| `Disk` | Time stamp and size of the file when the unsaved edits began (for a symbolic link, of the file it leads to), used to flag a file that changed on disk since. |
+| `Hash` | A hash of the file's bytes when the unsaved edits began, so that a file whose time alone changed is not flagged; `null` for a saved file. Older sessions do not have it. |
 | `IsDirty` | Written for reference only; Jester derives it from `Text`. |
 
 Empty Untitled tabs are not stored.

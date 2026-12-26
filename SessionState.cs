@@ -7,12 +7,13 @@ namespace Jester;
 /// <summary>When and how big a file was on disk, to tell later whether it changed.</summary>
 internal sealed record DiskStamp(long LastWriteUtcTicks, long Length)
 {
-    /// <summary>The file's stamp now, or null when it is missing or unreadable.</summary>
+    /// <summary>The file's stamp now, or null when it is missing or unreadable. A symbolic link gives
+    /// the stamp of the file it leads to, so that a change of that file is seen.</summary>
     public static DiskStamp? Of(string path)
     {
         try
         {
-            var info = new FileInfo(path);
+            var info = new FileInfo(FileIdentity.Target(path));
             return info.Exists ? new DiskStamp(info.LastWriteTimeUtc.Ticks, info.Length) : null;
         }
         catch
@@ -38,6 +39,9 @@ internal sealed class SessionTab
     public int CodePage { get; set; } = 65001;
     public bool Bom { get; set; }
     public DiskStamp? Disk { get; set; }
+
+    /// <summary>A hash of the file's bytes the edits were made against; missing in older sessions.</summary>
+    public byte[]? Hash { get; set; }
 
     public bool IsDirty => Text is not null;
 }
@@ -66,7 +70,8 @@ internal sealed class SessionSnapshot : IJsonOnDeserialized
 internal static class SessionState
 {
     /// <summary>What to keep of a tab, or null for a blank Untitled tab that holds nothing.</summary>
-    public static SessionTab? Capture(string? path, string text, bool isDirty, int caret, Encoding encoding, DiskStamp? disk)
+    public static SessionTab? Capture(string? path, string text, bool isDirty, int caret, Encoding encoding, DiskStamp? disk,
+        byte[]? hash = null)
     {
         if (path is null && text.Length == 0)
             return null;
@@ -81,6 +86,7 @@ internal static class SessionState
             CodePage = codePage,
             Bom = bom,
             Disk = path is null ? null : disk,
+            Hash = path is not null && keepText ? hash : null,
         };
     }
 

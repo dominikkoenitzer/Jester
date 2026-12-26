@@ -17,6 +17,7 @@ public partial class MainWindow
             return;
 
         tab.IsDirty = true;
+        tab.FileGone = false;
         ScheduleSessionSave();
 
         if (ReferenceEquals(tab, Active))

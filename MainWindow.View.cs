@@ -122,6 +122,8 @@ public partial class MainWindow
 
         tab.Encoding = encoding;
         tab.IsDirty = true;
+        tab.FileGone = false;
+        tab.EncodingChosen = false;
         return true;
     }
 

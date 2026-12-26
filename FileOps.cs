@@ -20,6 +20,9 @@ internal class FileOps
     public virtual void Move(string source, string target, bool overwrite) =>
         File.Move(source, target, overwrite);
 
+    /// <summary>How many names the file has, or null when that cannot be told.</summary>
+    public virtual uint? Names(string path) => FileIdentity.Names(path);
+
     /// <summary>Writes the text to a new file as UTF-8 without a byte-order mark.</summary>
     public void WriteText(string path, string text) =>
         WriteText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
