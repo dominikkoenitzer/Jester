@@ -95,7 +95,7 @@ The executable lands in `bin/Release/net10.0-windows/win-x64/publish/Jester.exe`
 dotnet test Jester.sln
 ```
 
-300 xunit tests cover the parts that work without a window: find/replace,
+702 xunit tests cover the parts that work without a window: find/replace,
 settings persistence, the command table, file encodings and line endings, the
 session that keeps unsaved tabs, the line index behind the status bar, and the
 editor's own edits, gutter and current-line highlight, laid out with no window.
@@ -125,6 +125,7 @@ documents. It is not part of the solution, so CI leaves it out.
 | `SessionState.cs` | What the session keeps of each tab and how stored sessions come back. |
 | `SessionStore.cs` | One session file per window, with its lock file. |
 | `FileOps.cs` | The file calls behind every save: the temp file and the replace or move that puts it in place. |
+| `FileIdentity.cs` | Whether two paths are the same file, by its volume and file number. |
 | `EditorView.cs` | One document's editor surface (AvalonEdit editor + gutter + current-line highlight). |
 | `ClipboardAccess.cs` | Whether there is text to paste, and the wait for a clipboard another program holds. |
 | `LineNumberMargin.cs` | The line-number gutter drawn beside each editor. |

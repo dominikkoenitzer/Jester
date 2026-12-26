@@ -68,12 +68,22 @@ public class FailureMessageTests : IDisposable
     }
 
     [Fact]
+    public void AFileTooLargeToHoldSaysHowLargeItIs()
+    {
+        string path = Path.Combine(_dir, "big.txt");
+        using (var stream = new FileStream(path, FileMode.Create))
+            stream.SetLength(3L * 1024 * 1024 * 1024);
+
+        Assert.Equal($"big.txt is {3.0:0.0} GB, which is too large to open.", MainWindow.OpenFailure(path, ReadFailure(path)));
+    }
+
+    [Fact]
     public void ASaveIntoAFolderThatIsGoneSaysSo()
     {
         string path = Path.Combine(_dir, "gone", "a.txt");
         var ex = Assert.ThrowsAny<Exception>(() => File.WriteAllText(path, "x"));
 
-        Assert.Equal("The folder for a.txt no longer exists.", MainWindow.SaveFailure(path, ex));
+        Assert.Equal("The folder for a.txt cannot be reached, so it is not saved.", MainWindow.SaveFailure(path, ex));
     }
 
     [Fact]

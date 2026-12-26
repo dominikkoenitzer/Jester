@@ -13,14 +13,23 @@ public partial class MainWindow
 
     private void OnEditorTextChanged(DocumentTab tab)
     {
-        if (_isLoadingFile)
+        if (!TakeEdit(tab, _isLoadingFile))
             return;
 
-        tab.IsDirty = true;
         ScheduleSessionSave();
 
         if (ReferenceEquals(tab, Active))
             ScheduleStatusUpdate(textChanged: true);
+    }
+
+    /// <summary>Takes a change of the tab's text as an edit, so the tab is unsaved; false while a text is put in, which is none.</summary>
+    internal static bool TakeEdit(DocumentTab tab, bool loading)
+    {
+        if (loading)
+            return false;
+        tab.IsDirty = true;
+        tab.FileGone = false;
+        return true;
     }
 
     private void OnEditorSelectionChanged(DocumentTab tab)
@@ -74,8 +83,12 @@ public partial class MainWindow
     {
         if (Active?.View.Lines is not { } lines)
             return;
-        DocInfo.Text = $"{lines.Length:N0} chars  ·  {lines.Count:N0} lines";
+        DocInfo.Text = DocumentInfo(lines.Length, lines.Count);
     }
+
+    /// <summary>The characters and lines the status bar shows, one of each in the singular.</summary>
+    internal static string DocumentInfo(int chars, int lines) =>
+        $"{chars:N0} {(chars == 1 ? "char" : "chars")}  ·  {lines:N0} {(lines == 1 ? "line" : "lines")}";
 
     private void UpdatePositionInfo()
     {

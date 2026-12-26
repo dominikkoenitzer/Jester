@@ -998,4 +998,19 @@ public class AppSettingsTests : IDisposable
         var expected = new[] { "first.txt", "second.txt" }.Concat(Enumerable.Range(1, 8).Select(i => $"k{i}.txt"));
         Assert.Equal(expected, AppSettings.LoadFrom(_path).RecentFiles);
     }
+
+    [Fact]
+    public void TheSkillShowsTheDefaultsAFreshInstallGets()
+    {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Jester.sln")))
+            dir = Path.GetDirectoryName(dir)!;
+        string doc = File.ReadAllText(Path.Combine(dir, "site", "skill", "jester", "references", "files.md"));
+        int start = doc.IndexOf("```json", StringComparison.Ordinal) + "```json".Length;
+        string block = doc[start..doc.IndexOf("```", start, StringComparison.Ordinal)];
+
+        var documented = JsonSerializer.Deserialize<AppSettings>(block)!;
+
+        Assert.Equal(JsonSerializer.Serialize(new AppSettings()), JsonSerializer.Serialize(documented));
+    }
 }

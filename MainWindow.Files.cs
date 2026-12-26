@@ -1,6 +1,8 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -37,8 +39,7 @@ public partial class MainWindow
         try { full = Path.GetFullPath(path); }
         catch { full = path; }
 
-        var existing = _docs.FirstOrDefault(d =>
-            d.FilePath is not null && string.Equals(d.FilePath, full, StringComparison.OrdinalIgnoreCase));
+        var existing = TabsOnFile(_docs, full).FirstOrDefault();
         if (existing is not null)
         {
             Tabs.SelectedItem = existing;
@@ -48,9 +49,11 @@ public partial class MainWindow
 
         string text;
         Encoding encoding;
+        byte[] hash;
+        var stamp = DiskStamp.Of(full);
         try
         {
-            (text, encoding) = ReadFile(full);
+            (text, encoding) = ReadFile(full, out hash);
         }
         catch (Exception ex)
         {
@@ -59,12 +62,29 @@ public partial class MainWindow
             return;
         }
 
-        DocumentTab target = _docs.Count == 1 && IsPristineEmpty(_docs[0])
-            ? _docs[0]
-            : CreateEmptyTab(select: false);
+        if (LooksBinary(text) && MessageBox.Show(this, $"{DisplayName(full)} does not look like a text file.\n\nOpen it anyway?",
+                AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
 
-        LoadInto(target, text, full, encoding);
+        var target = OpenInto(_docs, reuseBlank: true, text, full, encoding, stamp, hash, () => CreateEmptyTab(select: false),
+            ref _isLoadingFile, out var failure);
+        if (target is null)
+        {
+            MessageBox.Show(this, OpenFailure(full, failure!),
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        bool alreadyActive = ReferenceEquals(target, Active);
+        AfterFill(target);
         Tabs.SelectedItem = target;
+        // Selecting the tab that is already selected raises no SelectionChanged, which would refresh these.
+        if (alreadyActive)
+        {
+            RefreshStatus();
+            UpdateTitle();
+            SyncFormatMenus();
+        }
         AddRecentFile(full);
     }
 
@@ -92,27 +112,92 @@ public partial class MainWindow
 
     private void SaveAll()
     {
-        foreach (var tab in _docs.ToList())
-            if (tab.IsDirty && !Save(tab))
-                break;
+        // A tab that is not saved does not stop the others; those left unsaved are named once at the end.
+        var left = SaveEach(_docs, Save);
+        if (UnsavedMessage(left.Select(tab => tab.Name).ToList()) is { } message)
+            MessageBox.Show(this, message, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    private bool WriteToFile(DocumentTab tab, string path)
+    /// <summary>Saves every unsaved tab once, going on past one that is not saved, and returns those left
+    /// unsaved. A tab whose text a reload moved into a new tab is that new tab.</summary>
+    internal static List<DocumentTab> SaveEach(IList<DocumentTab> docs, Func<DocumentTab, bool> save)
+    {
+        var left = new List<DocumentTab>();
+        foreach (var tab in docs.ToList())
+        {
+            if (!tab.IsDirty || !docs.Contains(tab))
+                continue;
+            var before = docs.ToList();
+            if (save(tab))
+                continue;
+            IEnumerable<DocumentTab> stayed = tab.IsDirty ? [tab] : docs.Except(before).Where(d => d.IsDirty);
+            left.AddRange(stayed);
+        }
+        return left;
+    }
+
+    /// <summary>The one sentence that names the tabs Save All left unsaved, or null when it saved them all.</summary>
+    internal static string? UnsavedMessage(IReadOnlyList<string> names) => names.Count switch
+    {
+        0 => null,
+        1 => $"{names[0]} is not saved.",
+        _ => $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]} are not saved.",
+    };
+
+    private bool WriteToFile(DocumentTab tab, string path, bool recreate = false)
+    {
+        var outer = tab.PendingYes;
+        SaveYes? yes = null;
+        bool saved = WriteToFile(tab, path, recreate, ref yes);
+        if (yes is not null)
+        {
+            // A yes to saving over another version counts only once the save happened.
+            if (!saved)
+                yes.Undo(tab);
+            tab.PendingYes = outer;
+            UpdateTitle();
+            ScheduleSessionSave();
+        }
+        return saved;
+    }
+
+    private bool WriteToFile(DocumentTab tab, string path, bool recreate, ref SaveYes? yes)
     {
         try
         {
             List<DocumentTab> others;
-            try
+            bool replaceUnmappable = false, splitNames = false;
+            while (true)
             {
-                others = WriteTab(_docs, tab, path, FileOps.Real);
-            }
-            catch (EncoderFallbackException)
-            {
-                if (MessageBox.Show(this,
-                        $"Some characters in {tab.Name} do not exist in {DescribeEncoding(tab.Encoding)}, so saving replaces them.\n\nSave it anyway?",
-                        AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-                    return false;
-                others = WriteTab(_docs, tab, path, FileOps.Real, replaceUnmappable: true);
+                try
+                {
+                    others = WriteTab(_docs, tab, path, FileOps.Real, replaceUnmappable, recreate: recreate, splitNames: splitNames);
+                    break;
+                }
+                catch (FileHasOtherNamesException)
+                {
+                    if (MessageBox.Show(this, $"{DisplayName(path)} also has another name, which keeps the old text.\n\nSave it anyway?",
+                            AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                        return false;
+                    splitNames = true;
+                }
+                catch (EncoderFallbackException)
+                {
+                    if (MessageBox.Show(this,
+                            $"Some characters in {tab.Name} do not exist in {DescribeEncoding(tab.Encoding)}, so saving replaces them.\n\nSave it anyway?",
+                            AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                        return false;
+                    replaceUnmappable = true;
+                }
+                catch (FileChangedOnDiskException changed)
+                {
+                    if (!ConfirmOverwrite(tab, path, changed.Deleted))
+                        return false;
+                    var before = DiskMarks.Of(tab);
+                    recreate |= TakeOverwriteYes(tab, changed);
+                    yes = SaveYes.Noted(tab, before, yes ?? tab.PendingYes, over: !changed.Deleted);
+                    tab.PendingYes = yes;
+                }
             }
 
             foreach (var other in others)
@@ -124,6 +209,19 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            // The file is gone and only a temp file holds the text, so the tab must not close without asking.
+            if (ex is TextLeftInTempException or FolderNotMadeException)
+            {
+                tab.IsDirty = true;
+                UpdateTitle();
+            }
+            // The folder of a deleted file could not be made again, or a link cannot be followed for sure: the text stays in the
+            // tab, and another place is offered.
+            if (ex is FolderNotMadeException or LinkUnresolvedException)
+            {
+                return MessageBox.Show(this, SaveFailure(path, ex) + "\n\nSave it in another place?",
+                    AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes && SaveAs(tab);
+            }
             MessageBox.Show(this, SaveFailure(path, ex),
                 AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
@@ -132,26 +230,503 @@ public partial class MainWindow
 
     /// <summary>Writes the tab's text to the path and makes it the one tab on that file, as
     /// <see cref="OpenFile"/> expects. Another tab on the file is returned to be closed, or,
-    /// when it has unsaved edits, keeps them as an untitled tab.</summary>
+    /// when it has unsaved edits, keeps them as an untitled tab. <paramref name="recreate"/> is the
+    /// owner's yes to saving a deleted file again, which still asks when the file is back meanwhile and
+    /// makes its folder anew when that is gone too. <paramref name="splitNames"/> is the yes to saving a file that has another name.</summary>
     internal static List<DocumentTab> WriteTab(IEnumerable<DocumentTab> docs, DocumentTab tab, string path, FileOps files,
-        bool replaceUnmappable = false)
+        bool replaceUnmappable = false, bool overwriteChanged = false, bool recreate = false, bool splitNames = false)
     {
-        SafeWrite(path, tab.Editor.Text, tab.Encoding, files, replaceUnmappable);
+        // Another program changed or deleted the tab's file since the tab read or saved it, or the tab is marked so: the caller asks first.
+        // A drive or share that does not answer is no sign of a deleted file; the save then fails with its own message.
+        if (!overwriteChanged && (tab.Disk is not null || tab.ChangedOnDisk) && TabsOnFile([tab], path).Count > 0)
+        {
+            var now = DiskStamp.Of(path);
+            // Only the time changed, as sync programs and network drives do: the tab takes the new stamp.
+            if (!tab.ChangedOnDisk && now != tab.Disk && LookAt(path, tab.Disk, UneditedText(tab), tab.Encoding, tab.Hash, files).Look == DiskLook.Same)
+                tab.Disk = now;
+            if ((tab.ChangedOnDisk || now != tab.Disk) && (now is not null || (!recreate && MissingLook(path, files) == DiskLook.Gone)))
+                throw new FileChangedOnDiskException(now);
+        }
+        // Writing in place would keep both names, but a write that breaks off would cut the only file; the save replaces it, so the other name keeps the old text.
+        if (!splitNames && files.Names(path) > 1)
+            throw new FileHasOtherNamesException();
+
+        string text = tab.Editor.Text;
+        // Only a yes to saving a deleted file again makes its folder; a save that then stops leaves none behind.
+        var made = recreate ? MakeFolders(path, files) : [];
+        try
+        {
+            SafeWrite(path, text, tab.Encoding, files, replaceUnmappable);
+        }
+        catch
+        {
+            RemoveFolders(made);
+            throw;
+        }
         tab.FilePath = path;
         tab.Disk = DiskStamp.Of(path);
+        tab.Hash = HashOf(Encoded(text, tab.Encoding, replaceUnmappable));
         tab.ChangedOnDisk = false;
+        tab.FileGone = false;
         tab.IsDirty = false;
 
-        string full = Path.GetFullPath(path);
-        var others = docs.Where(d => !ReferenceEquals(d, tab) &&
-            d.FilePath is not null && string.Equals(d.FilePath, full, StringComparison.OrdinalIgnoreCase)).ToList();
+        var others = TabsOnFile(docs.Where(d => !ReferenceEquals(d, tab)), path);
         foreach (var other in others.Where(d => d.IsDirty))
         {
             other.FilePath = null;
             other.Disk = null;
+            other.Hash = null;
             other.ChangedOnDisk = false;
+            other.FileGone = false;
         }
         return others.Where(d => !d.IsDirty).ToList();
+    }
+
+    /// <summary>A yes to saving over a file another program changed or deleted is for the version seen,
+    /// so a change made after it, while another question is open, still asks. True when the save
+    /// makes the deleted file anew.</summary>
+    internal static bool TakeOverwriteYes(DocumentTab tab, FileChangedOnDiskException changed)
+    {
+        if (changed.Deleted)
+            return true;
+        tab.Disk = changed.Now;
+        tab.ChangedOnDisk = false;
+        tab.FileGone = false;
+        return false;
+    }
+
+    /// <summary>Asks before a save goes over a file another program changed or deleted. A reload
+    /// keeps the tab's unsaved text in a new tab, so neither version is lost.</summary>
+    private bool ConfirmOverwrite(DocumentTab tab, string path, bool deleted)
+    {
+        _askingAboutDisk = true;
+        try
+        {
+            Tabs.SelectedItem = tab;
+            bool save;
+            if (deleted)
+            {
+                save = MessageBox.Show(this, $"{tab.Name} is no longer in {FolderOf(path)}.\n\nSave it there again?",
+                    AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            }
+            else
+            {
+                var answer = MessageBox.Show(this,
+                    $"{tab.Name} was changed by another program.\n\nSave your text over it? No reloads it" +
+                    (tab.IsDirty ? " and moves your unsaved text to a new tab." : "."),
+                    AppName, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+                if (answer == MessageBoxResult.No && Reload(tab))
+                    return false;
+                save = answer == MessageBoxResult.Yes;
+            }
+            // Not saved and not reloaded: the tab says so and counts as unsaved, as its text is no longer what is on disk.
+            if (!save)
+            {
+                tab.ChangedOnDisk = true;
+                tab.IsDirty = true;
+                UpdateTitle();
+            }
+            return save;
+        }
+        finally
+        {
+            _askingAboutDisk = false;
+        }
+    }
+
+    // Set while a question about a file on disk is open, so the focus coming back does not ask again.
+    private bool _askingAboutDisk;
+
+    /// <summary>When the window gets the focus, asks about each file another program changed since
+    /// its tab read it: reload it, or keep the tab's text and mark the tab. A clean tab whose file
+    /// is gone is only marked unsaved.</summary>
+    private async void CheckFilesOnDisk()
+    {
+        // Also run for a dialog of Jester's own that just closed, so only when the window itself is up and active.
+        if (!_startAsked || _askingAboutDisk || _lookingAtDisk || _sessionClosed || !IsActive)
+            return;
+
+        var tabs = _docs.Where(d => d.FilePath is not null && d.Disk is not null && !d.ChangedOnDisk).ToList();
+        if (tabs.Count == 0)
+            return;
+
+        _lookingAtDisk = true;
+        try
+        {
+            // A file still being looked up is asked about next time.
+            var stamps = WithinPatience(tabs.Select(StampFor).ToList());
+            var seen = new List<(DocumentTab Tab, DiskLook Look, DiskStamp? Now, TabState Before)>();
+            var compare = new List<(int Seen, Func<DiskLook> Look)>();
+            for (int i = 0; i < tabs.Count; i++)
+            {
+                if (stamps[i] is not { } stamp)
+                    continue;
+                if (stamp.Look == DiskLook.Compare)
+                    compare.Add((seen.Count, ContentFor(tabs[i])));
+                seen.Add((tabs[i], stamp.Look, stamp.Now, TabState.Of(tabs[i])));
+            }
+            if (compare.Count > 0)
+            {
+                // A big file or a slow share is compared off this thread. Then no answer is used for a tab that changed
+                // meanwhile, nor while another question is open: those are looked at next time.
+                var looks = await Task.Run(() => compare.Select(c => c.Look()).ToList());
+                if (_askingAboutDisk || !IsActive)
+                    return;
+                foreach (var ((index, _), look) in compare.Zip(looks))
+                    seen[index] = seen[index] with { Look = look };
+                seen.RemoveAll(s => !_docs.Contains(s.Tab) || TabState.Of(s.Tab) != s.Before);
+            }
+            if (!_sessionClosed)
+                AskAboutDisk(seen.Select(s => (s.Tab, s.Look, s.Now)).ToList());
+        }
+        finally
+        {
+            _lookingAtDisk = false;
+        }
+    }
+
+    // Set while the files are looked at after the focus came back, so another focus does not start a second look.
+    private bool _lookingAtDisk;
+
+    /// <summary>Takes in what needs no question, then asks about each file another program changed:
+    /// reload it, or keep the tab's text and mark the tab.</summary>
+    private void AskAboutDisk(List<(DocumentTab Tab, DiskLook Look, DiskStamp? Now)> seen)
+    {
+        foreach (var (tab, look, now) in seen)
+            TakeQuietly(tab, look, now);
+        UpdateTitle();
+
+        _askingAboutDisk = true;
+        try
+        {
+            foreach (var (tab, look, _) in seen)
+            {
+                if (look != DiskLook.Changed || !_docs.Contains(tab))
+                    continue;
+
+                Tabs.SelectedItem = tab;
+                string question = $"{tab.Name} was changed by another program.\n\nReload it?" +
+                    (tab.IsDirty ? " Your unsaved text moves to a new tab." : "");
+                if (MessageBox.Show(this, question, AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes
+                    || !Reload(tab))
+                {
+                    // The text in the tab is now not what is on disk, so it is kept as unsaved.
+                    tab.ChangedOnDisk = true;
+                    tab.FileGone = false;
+                    tab.IsDirty = true;
+                    UpdateTitle();
+                }
+            }
+        }
+        finally
+        {
+            _askingAboutDisk = false;
+        }
+    }
+
+    // A drive or share that does not answer is not waited for longer than this.
+    private static readonly TimeSpan DiskPatience = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>The tab's file now against the stamp the tab read or saved it with, then, when only the
+    /// time changed, against its content: <paramref name="text"/> for a tab without edits of its own,
+    /// <paramref name="hash"/> for one with edits.</summary>
+    internal static (DiskLook Look, DiskStamp? Now) LookAt(string path, DiskStamp? read, string? text, Encoding encoding, byte[]? hash,
+        FileOps? files = null)
+    {
+        var (look, now) = StampLook(path, read, files);
+        return (look == DiskLook.Compare ? ContentLook(path, text, encoding, hash) : look, now);
+    }
+
+    /// <summary>The tab's file against the stamp alone. Gone means that the file is not there while its folder,
+    /// or the drive or share it was on, is; another length is a change without reading; the time alone changed: compare.</summary>
+    internal static (DiskLook Look, DiskStamp? Now) StampLook(string path, DiskStamp? read, FileOps? files = null)
+    {
+        var now = DiskStamp.Of(path);
+        if (now is null)
+            return (MissingLook(path, files ?? FileOps.Real), null);
+        if (read is null)
+            return (DiskLook.Unknown, now);
+        if (now == read)
+            return (DiskLook.Same, now);
+        return (now.Length == read.Length ? DiskLook.Compare : DiskLook.Changed, now);
+    }
+
+    /// <summary>Whether the file holds the same content: for a tab without edits, the bytes its text gives in
+    /// its encoding, mark included; for one with edits, the hash of the bytes last read or saved, which also
+    /// serves a text that does not give its bytes back. A file that cannot be read, or no hash, counts as changed.</summary>
+    internal static DiskLook ContentLook(string path, string? text, Encoding encoding, byte[]? hash)
+    {
+        byte[] bytes;
+        try { bytes = ReadAllBytes(path); }
+        catch { return DiskLook.Changed; }
+        return GivesBytes(text, encoding, bytes) || (hash is not null && HashOf(bytes).AsSpan().SequenceEqual(hash))
+            ? DiskLook.Same
+            : DiskLook.Changed;
+    }
+
+    // A text with characters the encoding lacks, as after a save that replaced them, gives no bytes to compare.
+    private static bool GivesBytes(string? text, Encoding encoding, byte[] bytes)
+    {
+        if (text is null)
+            return false;
+        try { return bytes.AsSpan().SequenceEqual(Encoded(text, encoding)); }
+        catch (EncoderFallbackException) { return false; }
+    }
+
+    /// <summary>A hash of a file's bytes, to tell later whether its content changed.</summary>
+    internal static byte[] HashOf(ReadOnlySpan<byte> bytes) => SHA256.HashData(bytes);
+
+    // The bytes a save writes for the text: the mark, then the text; a character the encoding lacks throws unless replaced.
+    private static byte[] Encoded(string text, Encoding encoding, bool replaceUnmappable = false) =>
+        [.. encoding.GetPreamble(), .. (replaceUnmappable ? encoding : Strict(encoding)).GetBytes(text)];
+
+    // The text of a tab without edits of its own, to compare a file with; null for one with edits.
+    private static string? UneditedText(DocumentTab tab) => !tab.IsDirty || tab.FileGone ? tab.Editor.Text : null;
+
+    // What a missing file means, by its folder and the drive or share it is really on. For a link, the file it leads to.
+    private static DiskLook MissingLook(string path, FileOps files)
+    {
+        try
+        {
+            string real = FileIdentity.RealFolder(Path.GetDirectoryName(FileIdentity.Target(path))!);
+            bool folder = files.FolderExists(real);
+            return MissingLook(folder, folder || files.FolderExists(Path.GetPathRoot(real)!));
+        }
+        catch
+        {
+            return DiskLook.Unknown;
+        }
+    }
+
+    /// <summary>A missing file is gone while its folder is there, and also with the folder gone while the drive or
+    /// share of its path answers. A root that does not answer is no sign of a deleted file.</summary>
+    internal static DiskLook MissingLook(bool folderThere, bool rootThere) =>
+        folderThere || rootThere ? DiskLook.Gone : DiskLook.Unknown;
+
+    // The folders a deleted file was in that are gone too, made anew from the top; their names, to be removed again when the save stops.
+    private static List<string> MakeFolders(string path, FileOps files)
+    {
+        var made = new List<string>();
+        string folder;
+        try { folder = FileIdentity.RealFolder(Path.GetDirectoryName(FileIdentity.Target(path))!); }
+        catch { return made; }
+        var missing = new Stack<string>();
+        for (string? up = folder; up is not null && !files.FolderExists(up); up = Path.GetDirectoryName(up))
+            missing.Push(up);
+        try
+        {
+            while (missing.TryPop(out string? next))
+            {
+                // One that is there by now was not made here, so it is not removed again either.
+                if (files.FolderExists(next))
+                    continue;
+                files.CreateFolder(next);
+                made.Add(next);
+            }
+        }
+        catch (Exception ex)
+        {
+            RemoveFolders(made);
+            throw new FolderNotMadeException(ex);
+        }
+        return made;
+    }
+
+    // Only an empty folder is removed, the last made first, so nothing another program put in one goes with it.
+    private static void RemoveFolders(List<string> made)
+    {
+        for (int i = made.Count - 1; i >= 0; i--)
+        {
+            try { Directory.Delete(made[i], recursive: false); }
+            catch { /* kept when it is not empty or cannot be removed */ }
+        }
+    }
+
+    // The folder a deleted file was in, through a link to the file it led to.
+    private static string? FolderOf(string path)
+    {
+        try { return Path.GetDirectoryName(FileIdentity.Target(path)); }
+        catch { return Path.GetDirectoryName(Path.GetFullPath(path)); }
+    }
+
+    /// <summary>Takes in what the disk says that needs no question; false for a changed file, which is
+    /// asked about. A clean tab whose file is gone is unsaved from then on, so that closing asks and the
+    /// session keeps its text, and one unsaved only for that is saved again once the same bytes are back.</summary>
+    internal static bool TakeQuietly(DocumentTab tab, DiskLook look, DiskStamp? now)
+    {
+        switch (look)
+        {
+            case DiskLook.Changed:
+                return false;
+            case DiskLook.Gone when !tab.IsDirty:
+                tab.FileGone = true;
+                tab.IsDirty = true;
+                break;
+            case DiskLook.Same:
+                if (tab.FileGone)
+                {
+                    tab.FileGone = false;
+                    tab.IsDirty = false;
+                }
+                tab.Disk = now;
+                break;
+        }
+        return true;
+    }
+
+    /// <summary>Looks at the files of the tabs side by side, never waiting longer than the patience, and
+    /// takes in what needs no question. Returns what was seen; a file that did not answer is unknown.</summary>
+    internal static List<(DocumentTab Tab, DiskLook Look, DiskStamp? Now)> RecheckFiles(IReadOnlyList<DocumentTab> tabs, FileOps? files = null)
+    {
+        var looks = WithinPatience(tabs.Select(tab => LookFor(tab, files)).ToList());
+        var seen = new List<(DocumentTab, DiskLook, DiskStamp?)>();
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            var (look, now) = looks[i] ?? (DiskLook.Unknown, null);
+            TakeQuietly(tabs[i], look, now);
+            seen.Add((tabs[i], look, now));
+        }
+        return seen;
+    }
+
+    private static Func<(DiskLook Look, DiskStamp? Now)> StampFor(DocumentTab tab)
+    {
+        string path = tab.FilePath!;
+        var read = tab.Disk;
+        return () => StampLook(path, read);
+    }
+
+    private static Func<DiskLook> ContentFor(DocumentTab tab)
+    {
+        string path = tab.FilePath!;
+        string? text = UneditedText(tab);
+        var encoding = tab.Encoding;
+        var hash = tab.Hash;
+        return () => ContentLook(path, text, encoding, hash);
+    }
+
+    // What to look up for a tab, read on this thread; the looking itself runs on another.
+    private static Func<(DiskLook, DiskStamp?)> LookFor(DocumentTab tab, FileOps? files)
+    {
+        string path = tab.FilePath!;
+        var read = tab.Disk;
+        var encoding = tab.Encoding;
+        string? text = UneditedText(tab);
+        var hash = tab.Hash;
+        return () => LookAt(path, read, text, encoding, hash, files);
+    }
+
+    /// <summary>Runs the looks side by side and waits no longer than the patience; one that has not
+    /// answered by then is null.</summary>
+    internal static T?[] WithinPatience<T>(IReadOnlyList<Func<T>> looks) where T : struct
+    {
+        // Each look has a thread of its own, so a busy thread pool does not use up the patience before it starts.
+        var tasks = looks.Select(look => Task.Factory.StartNew(look, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        try { Task.WaitAll(tasks, DiskPatience); }
+        catch (AggregateException) { /* a look that failed counts as not answered */ }
+        return tasks.Select(task => task.IsCompletedSuccessfully ? task.Result : (T?)null).ToArray();
+    }
+
+    /// <summary>What closing a tab asks, once its file was looked at: nothing when nothing is unsaved;
+    /// for a file that is gone, whether to save it there again; for a tab marked changed on disk, or
+    /// unsaved only because its file was gone and another is back in its place, whether to save over
+    /// that; else as ever.</summary>
+    internal static CloseAsk CloseQuestion(DocumentTab tab, DiskLook look, DiskStamp? now = null) =>
+        !tab.IsDirty ? CloseAsk.Nothing
+        : tab.FilePath is not null && look == DiskLook.Gone ? CloseAsk.SaveAgain
+        : (tab.FileGone && look == DiskLook.Changed) || (tab.ChangedOnDisk && now is not null) ? CloseAsk.SaveOver
+        : CloseAsk.SaveChanges;
+
+    /// <summary>Reads the tab's file again. Unsaved text first moves to a new tab beside it, so it is
+    /// not lost. False when the file could not be read, and the tab is left as it was.</summary>
+    private bool Reload(DocumentTab tab)
+    {
+        string path = tab.FilePath!;
+        string text;
+        Encoding encoding;
+        byte[] hash;
+        var stamp = DiskStamp.Of(path);
+        var chosen = tab.EncodingChosen ? tab.Encoding : null;
+        try
+        {
+            (text, encoding) = ReadForReload(path, chosen, out hash);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, OpenFailure(path, ex),
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+
+        DocumentTab? copy = null;
+        var filled = ReloadInto(_docs, tab, path, text, encoding, chosen, stamp, hash, () => copy = CreateEmptyTab(select: false),
+            ref _isLoadingFile, out var failure);
+        // The unsaved text is in the new tab now: what the session keeps of it goes with it.
+        if (copy is not null && _docs.Contains(copy))
+            _session.Moved(tab, copy, _session.NextSequence());
+        if (filled != Filled.Done)
+        {
+            MessageBox.Show(this, OpenFailure(path, failure!),
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            ScheduleSessionSave();
+            RefreshStatus();
+            UpdateTitle();
+            return false;
+        }
+
+        AfterFill(tab);
+        Tabs.SelectedItem = tab;
+        ScheduleSessionSave();
+        RefreshStatus();
+        UpdateTitle();
+        SyncFormatMenus();
+        return true;
+    }
+
+    /// <summary>Puts the text read again in the tab. Unsaved text first moves to a new tab from <paramref name="create"/> beside
+    /// it; when that tab cannot be filled it goes again and nothing is reloaded. When the tab then cannot be filled, the new tab
+    /// goes again once the tab is seen to hold its old text whole, and else stays, as it holds the last copy.</summary>
+    internal static Filled ReloadInto(ObservableCollection<DocumentTab> docs, DocumentTab tab, string path, string text, Encoding encoding,
+        Encoding? chosen, DiskStamp? stamp, byte[] hash, Func<DocumentTab> create, ref bool loading, out Exception? failure)
+    {
+        DocumentTab? copy = null;
+        if (tab.IsDirty)
+        {
+            string unsaved;
+            try { unsaved = tab.Editor.Text; }
+            catch (Exception ex)
+            {
+                failure = ex;
+                return Filled.OldKept;
+            }
+            copy = create();
+            if (Fill(copy, unsaved, null, tab.Encoding, null, null, ref loading, out failure) != Filled.Done)
+            {
+                docs.Remove(copy);
+                return Filled.OldKept;
+            }
+            copy.IsDirty = true;
+            docs.Move(docs.IndexOf(copy), docs.IndexOf(tab) + 1);
+        }
+
+        var filled = Fill(tab, text, path, encoding, stamp, hash, ref loading, out failure);
+        if (filled == Filled.Done)
+            tab.EncodingChosen = chosen is not null && ReferenceEquals(encoding, chosen);
+        else if (filled == Filled.OldKept && copy is not null)
+            docs.Remove(copy);
+        return filled;
+    }
+
+    /// <summary>The tabs on the file at the path, found by the file's identity, so another name for
+    /// the same file finds them and a name that differs only in capitals does not; by the path
+    /// only when the file is missing.</summary>
+    internal static List<DocumentTab> TabsOnFile(IEnumerable<DocumentTab> docs, string path)
+    {
+        var withFiles = docs.Where(d => d.FilePath is not null).ToList();
+        if (withFiles.Count == 0)
+            return withFiles;
+        var ids = FileIdentity.Of([path, .. withFiles.Select(d => d.FilePath!)]);
+        return withFiles.Where((d, i) => FileIdentity.Same(path, ids[0], d.FilePath!, ids[i + 1])).ToList();
     }
 
     /// <summary>Writes to a temp file in the same directory then atomically swaps it in,
@@ -166,15 +741,24 @@ public partial class MainWindow
     /// it in, so a write that fails part way leaves the existing file as it was.</summary>
     internal static void SafeWrite(string path, Action<string> write, FileOps files)
     {
-        string full = Path.GetFullPath(path);
+        // A symbolic link stays a link: the save goes to the file it leads to, with the temp file beside that.
+        string full = FileIdentity.Target(path);
         string directory = Path.GetDirectoryName(full) ?? Directory.GetCurrentDirectory();
-        string temp = Path.Combine(directory,
-            "." + Path.GetFileName(full) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        // Not named after the file: a name near the 255-character limit would leave no room for the rest.
+        string temp = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".tmp");
 
         bool onlyCopy = false;
         try
         {
-            write(temp);
+            try
+            {
+                write(temp);
+            }
+            catch (UnauthorizedAccessException ex) when (!File.Exists(temp) && (!File.Exists(full) || CanWrite(full)))
+            {
+                // No temp file could be made: the folder does not let new files in, though the file itself may be written.
+                throw new FolderDeniesNewFilesException(ex);
+            }
             if (!File.Exists(full))
             {
                 files.Move(temp, full, overwrite: false);
@@ -189,7 +773,15 @@ public partial class MainWindow
                 {
                     // ReplaceFile can fail after it took the file away (ERROR_UNABLE_TO_MOVE_REPLACEMENT).
                     onlyCopy = true;
-                    files.Move(temp, full, overwrite: false);
+                    try
+                    {
+                        files.Move(temp, full, overwrite: false);
+                    }
+                    catch (Exception ex) when (!File.Exists(full))
+                    {
+                        // The file is gone and the text is only in the temp file, so the message has to say where.
+                        throw new TextLeftInTempException(temp, ex);
+                    }
                 }
             }
         }
@@ -200,6 +792,20 @@ public partial class MainWindow
                 try { File.Delete(temp); }
                 catch { /* best-effort cleanup of the temp file */ }
             }
+        }
+    }
+
+    // Opening for writing changes nothing in the file; it only asks whether the user may write it.
+    private static bool CanWrite(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -217,9 +823,18 @@ public partial class MainWindow
     /// <summary>Reads a text file, honouring a byte-order mark if present. With a UTF-8 mark or
     /// none, the bytes are UTF-8 only if they are valid UTF-8; otherwise they are read in the
     /// ANSI code page. The detected encoding is returned so the file round-trips faithfully.</summary>
-    internal static (string Text, Encoding Encoding) ReadFile(string path)
+    internal static (string Text, Encoding Encoding) ReadFile(string path) => Detect(ReadAllBytes(path));
+
+    /// <summary>As <see cref="ReadFile(string)"/>, with a hash of the bytes read.</summary>
+    internal static (string Text, Encoding Encoding) ReadFile(string path, out byte[] hash)
     {
-        byte[] bytes = File.ReadAllBytes(path);
+        byte[] bytes = ReadAllBytes(path);
+        hash = HashOf(bytes);
+        return Detect(bytes);
+    }
+
+    private static (string Text, Encoding Encoding) Detect(byte[] bytes)
+    {
         var strictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
         try
         {
@@ -255,21 +870,106 @@ public partial class MainWindow
         return (ansiText, ansi);
     }
 
+    // The longest byte array .NET can hold (Array.MaxLength); a longer file cannot be read at all.
+    private const long MaxFileBytes = 0x7FFFFFC7;
+
+    /// <summary>Every byte of the file. Writing and deleting stay shared, so a file another program
+    /// keeps open for writing, like a live log, still opens; it is read as far as it was long.</summary>
+    internal static byte[] ReadAllBytes(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.SequentialScan);
+        long length = stream.CanSeek ? stream.Length : 0;
+        // Checked before reading: a longer file does not fit in one array, so it cannot be held at all.
+        if (length > MaxFileBytes)
+            throw new FileTooLargeException(length);
+        if (length == 0)
+        {
+            // A file that tells no length, like a device, is read to its end, as File.ReadAllBytes did.
+            using var rest = new MemoryStream();
+            stream.CopyTo(rest);
+            return rest.ToArray();
+        }
+        var bytes = new byte[length];
+        int read = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+        return read == bytes.Length ? bytes : bytes[..read];
+    }
+
+    /// <summary>Whether the text read from a file holds a NUL character, which text files do not and most binary files do.</summary>
+    internal static bool LooksBinary(string text) => text.Contains('\0');
+
     /// <summary>Whether saving the text in the encoding gives these bytes back.</summary>
     private static bool Keeps(Encoding encoding, string text, ReadOnlySpan<byte> bytes) =>
         encoding.GetBytes(text).AsSpan().SequenceEqual(bytes);
 
-    /// <summary>Reads a text file in the encoding the user chose rather than the detected one.</summary>
-    internal static (string Text, Encoding Encoding) ReadFile(string path, Encoding encoding) =>
-        (Decode(File.ReadAllBytes(path), encoding), encoding);
+    /// <summary>Reads a text file in the encoding the user chose rather than the detected one. Bytes the
+    /// encoding cannot read would turn into U+FFFD and be written over on the next save, so a file whose
+    /// text does not encode back to the bytes after its mark throws <see cref="DecoderFallbackException"/>.</summary>
+    internal static (string Text, Encoding Encoding) ReadFile(string path, Encoding encoding) => ReadFile(path, encoding, out _);
+
+    /// <summary>As <see cref="ReadFile(string, Encoding)"/>, with a hash of the bytes read.</summary>
+    internal static (string Text, Encoding Encoding) ReadFile(string path, Encoding encoding, out byte[] hash)
+    {
+        byte[] bytes = ReadAllBytes(path);
+        hash = HashOf(bytes);
+        return Fit(bytes, encoding);
+    }
+
+    private static (string Text, Encoding Encoding) Fit(byte[] bytes, Encoding encoding)
+    {
+        string text = Decode(bytes, encoding);
+        // The mark of the other UTF-16 order, or of another Unicode encoding, would read as characters, and the next save would write a second mark before them.
+        if (!Keeps(encoding, text, bytes.AsSpan(MarkLength(bytes, encoding))) || OtherMark(bytes, encoding))
+            throw new DecoderFallbackException($"The file does not fit {encoding.WebName}.");
+        return (text, encoding);
+    }
+
+    /// <summary>Reads a file again for a reload: in the encoding the owner chose through Reopen with Encoding
+    /// while it fits, else detected afresh. A file that now begins with the mark of another Unicode encoding is
+    /// read by that mark. Only a chosen one is tried first: Windows-1252 fits every byte, so a merely detected
+    /// one would show a file that another program rewrote as UTF-8 with wrong letters.</summary>
+    internal static (string Text, Encoding Encoding) ReadForReload(string path, Encoding? chosen, out byte[] hash)
+    {
+        byte[] bytes = ReadAllBytes(path);
+        hash = HashOf(bytes);
+        int mark = MarkCodePage(bytes);
+        // A mark is kept only by a chosen encoding that writes the same one; a save in another would drop it.
+        if (chosen is not null && (mark == 0 || (mark == chosen.CodePage && chosen.GetPreamble().Length > 0)))
+        {
+            try { return Fit(bytes, chosen); }
+            catch (DecoderFallbackException) { /* no longer fits: detected afresh */ }
+        }
+        return Detect(bytes);
+    }
+
+    // The code page whose byte-order mark the bytes begin with, or 0; UTF-32 before UTF-16, whose mark begins the same.
+    private static int MarkCodePage(byte[] bytes)
+    {
+        ReadOnlySpan<byte> span = bytes;
+        return span.StartsWith(Encoding.UTF8.Preamble) ? 65001
+            : span.StartsWith(Encoding.UTF32.Preamble) ? 12000
+            : span.StartsWith(new UTF32Encoding(bigEndian: true, byteOrderMark: true).Preamble) ? 12001
+            : span.StartsWith(Encoding.Unicode.Preamble) ? 1200
+            : span.StartsWith(Encoding.BigEndianUnicode.Preamble) ? 1201
+            : 0;
+    }
+
+    private static bool OtherMark(byte[] bytes, Encoding encoding) =>
+        MarkCodePage(bytes) is var mark && mark != 0 && mark != encoding.CodePage
+        && (encoding is UnicodeEncoding || encoding.GetPreamble().Length > 0);
 
     /// <summary>Decodes the bytes, leaving out a byte-order mark that belongs to the encoding.</summary>
     internal static string Decode(byte[] bytes, Encoding encoding)
     {
+        int skip = MarkLength(bytes, encoding);
+        return encoding.GetString(bytes, skip, bytes.Length - skip);
+    }
+
+    private static int MarkLength(byte[] bytes, Encoding encoding)
+    {
         // Any UTF-8 drops the UTF-8 mark, so UTF-8 without one does not show it as a character.
         ReadOnlySpan<byte> bom = encoding is UTF8Encoding ? Encoding.UTF8.Preamble : encoding.Preamble;
-        int skip = !bom.IsEmpty && bytes.AsSpan().StartsWith(bom) ? bom.Length : 0;
-        return encoding.GetString(bytes, skip, bytes.Length - skip);
+        return !bom.IsEmpty && bytes.AsSpan().StartsWith(bom) ? bom.Length : 0;
     }
 
     internal static Encoding ReopenEncoding(string kind) => kind switch
@@ -297,19 +997,22 @@ public partial class MainWindow
 
     private void ReopenWithEncoding_Click(object sender, RoutedEventArgs e)
     {
-        if (Active is not { FilePath: { } path } tab || sender is not MenuItem { Tag: string kind })
-            return;
-
-        if (tab.IsDirty && MessageBox.Show(this,
-                $"Reopening {tab.Name} discards your unsaved changes to it.\n\nReopen it anyway?",
-                AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (Active is not { FilePath: { } path } tab || sender is not MenuItem { Tag: string kind } item)
             return;
 
         string text;
-        Encoding encoding;
+        Encoding encoding = ReopenEncoding(kind);
+        byte[] hash;
+        var stamp = DiskStamp.Of(path);
         try
         {
-            (text, encoding) = ReadFile(path, ReopenEncoding(kind));
+            (text, encoding) = ReadFile(path, encoding, out hash);
+        }
+        catch (DecoderFallbackException)
+        {
+            MessageBox.Show(this, $"{tab.Name} does not fit {item.Header}, so it stays as it was.",
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
         catch (Exception ex)
         {
@@ -318,12 +1021,50 @@ public partial class MainWindow
             return;
         }
 
-        LoadInto(tab, text, path, encoding);
+        // Asked once the file is known to fit, so that a no is the only way the edits stay.
+        if (ReopenAsks(tab, hash) && MessageBox.Show(this, ReopenQuestion(tab),
+                AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+
+        if (Reopened(tab, text, path, encoding, stamp, hash, ref _isLoadingFile, out var failure) != Filled.Done)
+        {
+            MessageBox.Show(this, OpenFailure(path, failure!),
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            ScheduleSessionSave();
+            RefreshStatus();
+            UpdateTitle();
+            return;
+        }
+
+        AfterFill(tab);
         ScheduleSessionSave();
         RefreshStatus();
         UpdateTitle();
         SyncFormatMenus();
     }
+
+    /// <summary>Puts the file read in the encoding the owner chose in its tab, so that a reload tries that encoding first.</summary>
+    internal static Filled Reopened(DocumentTab tab, string text, string path, Encoding encoding, DiskStamp? stamp, byte[] hash,
+        ref bool loading, out Exception? failure)
+    {
+        var filled = Fill(tab, text, path, encoding, stamp, hash, ref loading, out failure);
+        if (filled == Filled.Done)
+            tab.EncodingChosen = true;
+        return filled;
+    }
+
+    /// <summary>Whether reopening a tab in another encoding asks first, as it replaces the tab's text. It asks nothing
+    /// only for a tab without edits of its own, also one unsaved only because its file was gone, once the hash of the
+    /// bytes just read is that of the bytes its text came from; without a hash to tell that, it asks.</summary>
+    internal static bool ReopenAsks(DocumentTab tab, byte[] readHash) =>
+        (tab.IsDirty && !tab.FileGone) || tab.Hash is null || !readHash.AsSpan().SequenceEqual(tab.Hash);
+
+    /// <summary>What reopening costs: the edits of a tab that has some, else the text of a file that is no longer the
+    /// one it came from.</summary>
+    internal static string ReopenQuestion(DocumentTab tab) =>
+        (tab.IsDirty && !tab.FileGone ? $"Reopening {tab.Name} discards your unsaved changes to it."
+            : tab.Hash is null ? "Reopening replaces the text in this tab."
+            : $"The file of {tab.Name} was changed by another program. Reopening replaces the text in this tab.") + "\n\nReopen it anyway?";
 
     private static Encoding AnsiEncoding()
     {
@@ -343,12 +1084,16 @@ public partial class MainWindow
 
         return ex switch
         {
+            FileTooLargeException large => $"{name} is {large.Length / (1024.0 * 1024 * 1024):0.0} GB, which is too large to open.",
             FileNotFoundException or DirectoryNotFoundException => $"Could not find {name}.",
             UnauthorizedAccessException => $"You do not have permission to open {name}.",
             IOException io when IsInUse(io) => $"{name} is in use by another program.",
             _ => $"Could not open {name}.",
         };
     }
+
+    /// <summary>What a recent file that is no longer there says: the sentence opening it would give.</summary>
+    internal static string RecentFileGone(string path) => OpenFailure(path, new FileNotFoundException(null, path));
 
     internal static string SaveFailure(string path, Exception ex) =>
         WriteFailure(path, ex) ?? $"Could not save {DisplayName(path)}.";
@@ -361,12 +1106,25 @@ public partial class MainWindow
         string name = DisplayName(path);
         return ex switch
         {
-            DirectoryNotFoundException => $"The folder for {name} no longer exists.",
+            TextLeftInTempException kept => $"{name} is missing, and the new version is in {kept.Temp}.",
+            LinkCycleException => $"{name} leads back to itself, so it cannot be saved.",
+            LinkUnresolvedException => $"It is not clear which file {name} leads to, so it cannot be saved.",
+            FolderDeniesNewFilesException => $"The folder of {name} does not allow new files, so save it in another place.",
+            FolderNotMadeException => $"The folder for {name} could not be made again, so it is not saved.",
+            DirectoryNotFoundException => $"The folder for {name} cannot be reached, so it is not saved.",
+            UnauthorizedAccessException when IsReadOnly(path) => $"{name} is read-only.",
             UnauthorizedAccessException => $"You do not have permission to save {name} there.",
             IOException io when IsInUse(io) => $"{name} is in use by another program.",
             IOException io when (io.HResult & 0xFFFF) is 39 or 112 => $"There is not enough disk space to save {name}.",
             _ => null,
         };
+    }
+
+    // Whether the file, for a link the one it leads to, is there and marked read-only.
+    private static bool IsReadOnly(string path)
+    {
+        try { return new FileInfo(FileIdentity.Target(path)) is { Exists: true, IsReadOnly: true }; }
+        catch { return false; }
     }
 
     // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
@@ -379,21 +1137,64 @@ public partial class MainWindow
     }
 
     /// <summary>Returns true if it is safe to discard the given document.</summary>
-    private bool ConfirmClose(DocumentTab tab)
+    private bool ConfirmClose(DocumentTab tab) => AskClose(tab).Answer != CloseAnswer.Cancel;
+
+    /// <summary>Asks whether to save the given document, and how it was answered; a save that fails counts as a Cancel. Its file
+    /// is looked at first, so that a file deleted meanwhile is one question together with saving it there again.</summary>
+    private (CloseAnswer Answer, CloseAsk Ask) AskClose(DocumentTab tab)
     {
-        if (!tab.IsDirty)
-            return true;
+        var (_, look, now) = tab.FilePath is null
+            ? (tab, DiskLook.Unknown, (DiskStamp?)null)
+            : RecheckFiles([tab])[0];
+        var ask = CloseQuestion(tab, look, now);
+        if (ask == CloseAsk.Nothing)
+            return (CloseAnswer.Nothing, ask);
 
         Tabs.SelectedItem = tab;
-        var result = MessageBox.Show(this, $"Do you want to save changes to {tab.Name}?",
-            AppName, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
-
-        return result switch
+        UpdateTitle();
+        string question = ask switch
         {
-            MessageBoxResult.Yes => Save(tab),
-            MessageBoxResult.No => true,
-            _ => false,
+            CloseAsk.SaveAgain => $"{tab.Name} is no longer in {FolderOf(tab.FilePath!)}.\n\nSave it there again?",
+            CloseAsk.SaveOver => $"{tab.Name} was changed by another program.\n\nSave your text over it?",
+            _ => $"Do you want to save changes to {tab.Name}?",
         };
+        var result = MessageBox.Show(this, question, AppName, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
+        if (result == MessageBoxResult.Yes)
+        {
+            var before = DiskMarks.Of(tab);
+            bool recreate = TakeYes(tab, ask, now);
+            var yes = SaveYes.Noted(tab, before, null, over: ask == CloseAsk.SaveOver);
+            tab.PendingYes = yes;
+            bool saved = recreate ? WriteToFile(tab, tab.FilePath!, recreate: true) : Save(tab);
+            // The yes counts only once the save happened.
+            if (!saved)
+                yes.Undo(tab);
+            tab.PendingYes = null;
+            UpdateTitle();
+            ScheduleSessionSave();
+            return (saved ? CloseAnswer.Yes : CloseAnswer.Cancel, ask);
+        }
+        if (result != MessageBoxResult.No && ask == CloseAsk.SaveOver)
+        {
+            // Kept open, its text is not what is on disk: marked, so the focus coming back does not ask again.
+            tab.ChangedOnDisk = true;
+            tab.FileGone = false;
+        }
+        return (result == MessageBoxResult.No ? CloseAnswer.No : CloseAnswer.Cancel, ask);
+    }
+
+    /// <summary>A yes to the close question, which the save then does not ask again: the version seen on
+    /// disk is the one the owner chose to save over, a change after it still asks. True when the save makes
+    /// a deleted file anew.</summary>
+    internal static bool TakeYes(DocumentTab tab, CloseAsk ask, DiskStamp? now)
+    {
+        if (ask == CloseAsk.SaveOver)
+        {
+            tab.Disk = now;
+            tab.FileGone = false;
+            tab.ChangedOnDisk = false;
+        }
+        return ask == CloseAsk.SaveAgain;
     }
 
     private void ExportToPdf()
@@ -421,15 +1222,27 @@ public partial class MainWindow
         {
             string title = tab.FilePath is null ? tab.UntitledName : Path.GetFileName(tab.FilePath);
             PdfExporter.Export(dialog.FileName, tab.Editor.Text, title, _fontFamily.Source, _baseFontSizePoints);
-
-            var open = MessageBox.Show(this, "PDF exported successfully.\n\nOpen it now?",
-                AppName, MessageBoxButton.YesNo, MessageBoxImage.Information);
-            if (open == MessageBoxResult.Yes)
-                Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, ExportFailure(dialog.FileName, ex),
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var open = MessageBox.Show(this, "PDF exported successfully.\n\nOpen it now?",
+            AppName, MessageBoxButton.YesNo, MessageBoxImage.Information);
+        if (open != MessageBoxResult.Yes)
+            return;
+
+        // The PDF is written by now, so a viewer that cannot start is not an export failure.
+        try
+        {
+            Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, OpenFailure(dialog.FileName, ex),
                 AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -488,11 +1301,125 @@ public partial class MainWindow
         }
         else
         {
-            MessageBox.Show(this, $"The file no longer exists:\n\n{path}",
-                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, RecentFileGone(path), AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
             _recentFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
             RebuildRecentMenu();
             ScheduleSettingsSave();
         }
     }
+}
+
+/// <summary>What the disk holds against what a tab last read or saved.</summary>
+internal enum DiskLook
+{
+    Same,
+    Changed,
+    Gone,
+    Unknown,
+    Compare,
+}
+
+/// <summary>What a look at the disk was based on, to tell before its answer is used whether the tab changed meanwhile.</summary>
+internal readonly record struct TabState(string? Path, DiskStamp? Disk, bool IsDirty, bool FileGone, bool ChangedOnDisk, Encoding Encoding)
+{
+    public static TabState Of(DocumentTab tab) =>
+        new(tab.FilePath, tab.Disk, tab.IsDirty, tab.FileGone, tab.ChangedOnDisk, tab.Encoding);
+}
+
+/// <summary>A tab's stamp and its marks for another version of its file on the disk.</summary>
+internal readonly record struct DiskMarks(DiskStamp? Disk, bool ChangedOnDisk, bool FileGone)
+{
+    public static DiskMarks Of(DocumentTab tab) => new(tab.Disk, tab.ChangedOnDisk, tab.FileGone);
+}
+
+/// <summary>A yes to saving over another version of the file: the tab's stamp and marks from before the first question of
+/// the save, the tab as the yes left it, and whether a version on the disk was to be saved over. The yes counts only once
+/// the save happened; until then the session keeps the stamp from before it.</summary>
+internal sealed record SaveYes(DiskMarks Before, TabState After, byte[]? AfterHash, bool Over)
+{
+    /// <summary>Notes a yes just taken; an earlier yes of the same save keeps the marks from before its question.</summary>
+    public static SaveYes Noted(DocumentTab tab, DiskMarks before, SaveYes? earlier, bool over) =>
+        new(earlier?.Before ?? before, TabState.Of(tab), tab.Hash, over || earlier is { Over: true });
+
+    /// <summary>The save did not happen: the stamp and marks from before the question come back, and with them the
+    /// session's, keeping a mark set since, as by a Cancel. After a yes to saving over another version the tab is marked
+    /// as unsaved text beside that version, since the owner just chose that text. Not over a reload or a save, which gave
+    /// the tab a new hash and the stamp that goes with it.</summary>
+    public void Undo(DocumentTab tab)
+    {
+        if (!ReferenceEquals(tab.Hash, AfterHash) || tab.FilePath != After.Path)
+            return;
+        bool markedSince = Over || (tab.ChangedOnDisk && !After.ChangedOnDisk);
+        tab.Disk = Before.Disk;
+        tab.ChangedOnDisk = Before.ChangedOnDisk || markedSince;
+        tab.FileGone = Before.FileGone && !markedSince;
+        tab.IsDirty |= Over;
+    }
+}
+
+/// <summary>The one question closing a tab asks, if any.</summary>
+internal enum CloseAsk
+{
+    Nothing,
+    SaveChanges,
+    SaveAgain,
+    SaveOver,
+}
+
+/// <summary>How the question closing asks about a tab was answered: none was asked, Yes and saved, No, or Cancel.</summary>
+internal enum CloseAnswer
+{
+    Nothing,
+    Yes,
+    No,
+    Cancel,
+}
+
+/// <summary>The file changed or went away on disk since the tab read or saved it, so a save asks first.</summary>
+internal sealed class FileChangedOnDiskException(DiskStamp? now)
+    : IOException(now is null ? "The file was deleted." : "The file was changed by another program.")
+{
+    /// <summary>The file as it is now, which a yes to saving over it is for; null when it was deleted.</summary>
+    public DiskStamp? Now { get; } = now;
+
+    public bool Deleted => Now is null;
+}
+
+/// <summary>The file has another name, which a save that replaces it leaves with the old text, so the caller asks first.</summary>
+internal sealed class FileHasOtherNamesException() : IOException("The file has another name.")
+{
+}
+
+/// <summary>A symbolic link leads back to itself, so there is no file to save to.</summary>
+internal sealed class LinkCycleException() : IOException("The link leads back to itself.")
+{
+}
+
+/// <summary>It cannot be told for sure which file a link leads to, so nothing is saved.</summary>
+internal sealed class LinkUnresolvedException() : IOException("The file the link leads to cannot be named.")
+{
+}
+
+/// <summary>A save took the file away and could not put the new text in its place, which is left in <see cref="Temp"/>.</summary>
+internal sealed class TextLeftInTempException(string temp, Exception inner)
+    : IOException("The file was removed and the new text is in " + temp + ".", inner)
+{
+    public string Temp { get; } = temp;
+}
+
+/// <summary>A save could not make its temp file beside the file, because the folder does not allow new files.</summary>
+internal sealed class FolderDeniesNewFilesException(Exception inner)
+    : UnauthorizedAccessException("The folder does not allow new files.", inner)
+{
+}
+
+/// <summary>The folder of a deleted file could not be made again, so the save did not happen.</summary>
+internal sealed class FolderNotMadeException(Exception inner) : IOException("The folder could not be made.", inner)
+{
+}
+
+/// <summary>The file is longer than any text Jester can hold, so it is not read at all.</summary>
+internal sealed class FileTooLargeException(long length) : IOException("The file is too large to open.")
+{
+    public long Length { get; } = length;
 }
