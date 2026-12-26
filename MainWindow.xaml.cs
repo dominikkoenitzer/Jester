@@ -69,6 +69,8 @@ public partial class MainWindow : ThemedWindow
         // Now holds the tabs of every session taken over, so those files can go.
         SaveSession();
         _docs.CollectionChanged += (_, _) => ScheduleSessionSave();
+        // After whatever made the window active has finished, so never in the middle of a save or a close.
+        Activated += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, CheckFilesOnDisk);
         Closed += (_, _) =>
         {
             _settingsTimer?.Stop();
@@ -277,7 +279,8 @@ public partial class MainWindow : ThemedWindow
 
         var openFiles = _docs.Where(d => d.FilePath is not null).Select(d => d.FilePath!).ToList();
         foreach (string path in StartupFiles(openFiles, commandLineFiles).Skip(openFiles.Count))
-            OpenStartupFile(path);
+            if (TabsOnFile(_docs, path).Count == 0)
+                OpenStartupFile(path);
 
         if (_docs.Count == 0)
             CreateEmptyTab(select: false);
@@ -290,8 +293,7 @@ public partial class MainWindow : ThemedWindow
             try { requestedPath = Path.GetFullPath(commandLineFiles[^1]); }
             catch { /* an invalid path was skipped above as well */ }
         }
-        var requested = requestedPath is null ? null : _docs.FirstOrDefault(d =>
-            string.Equals(d.FilePath, requestedPath, StringComparison.OrdinalIgnoreCase));
+        var requested = requestedPath is null ? null : TabsOnFile(_docs, requestedPath).FirstOrDefault();
 
         Tabs.SelectedIndex = requested is not null ? _docs.IndexOf(requested) : active;
     }
@@ -312,15 +314,23 @@ public partial class MainWindow : ThemedWindow
             return null;
         try
         {
-            var (text, encoding) = kept is null ? ReadFile(path) : ReadFile(path, kept);
+            var stamp = DiskStamp.Of(path);
+            var (text, encoding) = kept is null ? ReadFile(path) : ReadKept(path, kept);
             var tab = CreateEmptyTab(select: false);
-            LoadInto(tab, text, Path.GetFullPath(path), encoding);
+            LoadInto(tab, text, Path.GetFullPath(path), encoding, stamp);
             return tab;
         }
         catch
         {
             // Skip files that vanished or became unreadable since last session.
             return null;
+        }
+
+        // A kept encoding the file does not fit gives way to the detected one, which keeps every byte.
+        static (string, Encoding) ReadKept(string path, Encoding kept)
+        {
+            try { return ReadFile(path, kept); }
+            catch (DecoderFallbackException) { return ReadFile(path); }
         }
     }
 

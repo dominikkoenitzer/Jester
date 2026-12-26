@@ -222,6 +222,28 @@ public class FileEncodingTests : IDisposable
         Assert.Equal(bytes, File.ReadAllBytes(copy));
     }
 
+    [Theory]
+    [InlineData("utf-8", "72E973756DE920C3A9")] // "résumé" in Windows-1252, then " é" in UTF-8
+    [InlineData("utf-16le", "6100620063")]      // one byte more than whole UTF-16
+    [InlineData("", "FFFE610062")]              // a UTF-16 LE mark, then one byte too many, opened plainly
+    public void ReopeningAsUtf8KeepsBytesThatAreNotUtf8OrRefuses(string kind, string hex)
+    {
+        byte[] bytes = Convert.FromHexString(hex);
+        string path = Write(bytes);
+
+        try
+        {
+            var (text, encoding) = kind == "" ? MainWindow.ReadFile(path) : MainWindow.ReadFile(path, MainWindow.ReopenEncoding(kind));
+            MainWindow.SafeWrite(path, text, encoding, FileOps.Real);
+        }
+        catch (DecoderFallbackException)
+        {
+            // The read reported bytes the encoding cannot hold, and nothing was written.
+        }
+
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
     [Fact]
     public void AnsiSaveKeepsEveryCharacterOrRefuses()
     {
@@ -294,6 +316,38 @@ public class FileEncodingTests : IDisposable
         MainWindow.SafeWrite(path, text, encoding, FileOps.Real);
 
         Assert.Equal(AnsiGruesse, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void ReadsAndSearchesAFileAnotherProgramIsWriting()
+    {
+        string path = Path.Combine(_dir, "live.log");
+        using var writer = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        writer.Write(Encoding.UTF8.GetBytes("started\r\nneedle found\r\n"));
+        writer.Flush();
+
+        Assert.Equal("started\r\nneedle found\r\n", MainWindow.ReadFile(path).Text);
+        Assert.Equal(2, Assert.Single(MainWindow.SearchFolder(_dir, "needle", new[] { "*" }, false, false)).Line);
+    }
+
+    // "MZ", NUL bytes and a word, as at the start of a program file.
+    private static readonly byte[] Program = [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, .. Encoding.ASCII.GetBytes("needle"), 0x00];
+
+    [Fact]
+    public void AFileWithNulBytesIsFlaggedAsBinary()
+    {
+        string path = Write(Program);
+
+        Assert.True(MainWindow.LooksBinary(MainWindow.ReadFile(path).Text));
+        Assert.False(MainWindow.LooksBinary(MainWindow.ReadFile(Write([.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("needle")])).Text));
+    }
+
+    [Fact]
+    public void FindInFilesPassesOverAFileWithNulBytes()
+    {
+        File.WriteAllBytes(Path.Combine(_dir, "tool.exe"), Program);
+
+        Assert.Empty(MainWindow.SearchFolder(_dir, "needle", new[] { "*" }, false, false));
     }
 
     [Fact]

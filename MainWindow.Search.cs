@@ -276,8 +276,11 @@ public partial class MainWindow
                     continue;
 
                 // Decoded as the editor reads it, so an ANSI file is not searched as broken UTF-8.
+                string text = ReadFile(file).Text;
+                if (LooksBinary(text))
+                    continue;
                 var lines = new List<string>();
-                using (var reader = new StringReader(ReadFile(file).Text))
+                using (var reader = new StringReader(text))
                     for (string? line; (line = reader.ReadLine()) is not null;)
                         lines.Add(line);
 
@@ -349,7 +352,7 @@ public partial class MainWindow
 
         // OpenFile reports a failure and returns, leaving an unrelated document
         // active; moving the caret there would scroll the user off their place.
-        if (Active is not { } tab || !string.Equals(tab.FilePath, result.FilePath, StringComparison.OrdinalIgnoreCase))
+        if (Active is not { } tab || TabsOnFile([tab], result.FilePath).Count == 0)
             return;
         if (tab.Editor is not { } ed)
             return;
