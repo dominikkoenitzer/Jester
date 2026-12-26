@@ -248,6 +248,38 @@ public class LongLineTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CopyAndSearchReadTheTextAcrossTheRows(bool wrap) => StaThread.Run(() =>
+    {
+        // The word lies across the end of a row of 1000 characters and of a piece of 9600.
+        string text = Words(300_000).Remove(47_995, 9).Insert(47_995, "crossover");
+        var view = Shown(text, wrap);
+
+        int found = TextSearch.FindNext(view.Editor.Text, "crossover", 0, true, true, false);
+        view.Editor.Select(found, 9);
+        view.UpdateLayout();
+        Assert.Equal(47_995, found);
+        Assert.Equal("crossover", Copied(view));
+
+        view.Editor.Select(8_000, 60_000);
+        Assert.Equal(text.Substring(8_000, 60_000), Copied(view));
+        view.Editor.SelectAll();
+        Assert.Equal(text, Copied(view));
+
+        var (replaced, count) = TextSearch.ReplaceAll(view.Editor.Text, "crossover", "x", true);
+        Assert.Equal(1, count);
+        Assert.Equal(text.Replace("crossover", "x"), replaced);
+    });
+
+    // What Copy would put on the clipboard, which stays untouched.
+    private static string Copied(EditorView view)
+    {
+        var area = view.Editor.TextArea;
+        return (string)area.Selection.CreateDataObject(area).GetData(DataFormats.UnicodeText);
+    }
+
     [Fact]
     public void ALineThatIsNotLongIsLaidOutWhole() => StaThread.Run(() =>
     {
