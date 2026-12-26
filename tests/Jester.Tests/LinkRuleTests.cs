@@ -98,6 +98,34 @@ public class LinkRuleTests : IDisposable
     }
 
     [WindowsLinkFact]
+    public void AJunctionThatRunsThroughARelativeFolderLink()
+    {
+        FileLink("real", "proj");
+        FolderLink(In("top", "link"), Path.Combine("..", "real"));
+        Junction(In("alias", "proj"), In("top", "link", "proj"));
+
+        OpensAndSavesOnly(In("alias", "proj", "a.txt"), In("real", "shared", "a.txt"), In("alias", "shared", "a.txt"), In("top", "shared", "a.txt"));
+    }
+
+    [WindowsLinkFact]
+    public void AMissingFileBehindAShareIsNotGuessed()
+    {
+        // The share is this machine's own, reached through a folder link, so the path itself begins with a drive.
+        FileLink("real", "proj");
+        Junction(In("srv", "proj"), In("real", "proj"));
+        FolderLink(In("link"), @"\\localhost\" + In("srv").Replace(':', '$'));
+        Directory.CreateDirectory(In("srv", "shared"));
+        Directory.CreateDirectory(In("real", "shared"));
+        string path = In("link", "proj", "a.txt");
+        Assert.NotNull(new FileInfo(path).LinkTarget);
+
+        Assert.Throws<LinkUnresolvedException>(() => FileIdentity.Target(path));
+        Assert.Throws<LinkUnresolvedException>(() => MainWindow.SafeWrite(path, "new", new UTF8Encoding(false), FileOps.Real));
+        Assert.False(File.Exists(In("srv", "shared", "a.txt")));
+        Assert.False(File.Exists(In("real", "shared", "a.txt")));
+    }
+
+    [WindowsLinkFact]
     public void AJunctionBehindALongPath()
     {
         string deep = In([.. "abcd".Select(letter => new string(letter, 70))]);
