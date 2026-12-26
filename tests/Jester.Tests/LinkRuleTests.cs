@@ -137,6 +137,15 @@ public class LinkRuleTests : IDisposable
         Assert.Equal(In("alias", "shared"), FileIdentity.RealFolder(In("alias", "proj", "docs")));
     }
 
+    [Fact]
+    public void ALookThatFailsOrFindsAnotherKindOfLinkIsNoAnswer()
+    {
+        Assert.True(FileIdentity.IsJunction(0xA0000003));
+        Assert.False(FileIdentity.IsJunction(0xA000000C));
+        Assert.Throws<LinkUnresolvedException>(() => FileIdentity.IsJunction(null));
+        Assert.Throws<LinkUnresolvedException>(() => FileIdentity.IsJunction(0x80000017));
+    }
+
     // Windows opens the file at the first place and none of the others; with that one missing, a save makes it and leaves the others alone.
     private static void OpensAndSavesOnly(string path, string opened, params string[] others)
     {

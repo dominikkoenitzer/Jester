@@ -215,8 +215,9 @@ public partial class MainWindow
                 tab.IsDirty = true;
                 UpdateTitle();
             }
-            // The folder of a deleted file could not be made again: the text stays in the tab, and another place is offered.
-            if (ex is FolderNotMadeException)
+            // The folder of a deleted file could not be made again, or a link cannot be followed for sure: the text stays in the
+            // tab, and another place is offered.
+            if (ex is FolderNotMadeException or LinkUnresolvedException)
             {
                 return MessageBox.Show(this, SaveFailure(path, ex) + "\n\nSave it in another place?",
                     AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes && SaveAs(tab);
@@ -1394,7 +1395,7 @@ internal sealed class LinkCycleException() : IOException("The link leads back to
 {
 }
 
-/// <summary>The system opens another file by a link than the one worked out, and Windows does not name it, so nothing is saved.</summary>
+/// <summary>It cannot be told for sure which file a link leads to, so nothing is saved.</summary>
 internal sealed class LinkUnresolvedException() : IOException("The file the link leads to cannot be named.")
 {
 }

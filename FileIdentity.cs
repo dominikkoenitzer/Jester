@@ -42,6 +42,22 @@ internal static class FileIdentity
     public static string Target(string path)
     {
         string full = Path.GetFullPath(path);
+        string? answer;
+        try { answer = Follow(full); }
+        catch (LinkUnresolvedException) { answer = null; }
+        // A path without a link stays as it was written, so a mapped drive keeps its letter.
+        if (answer == full)
+            return full;
+        // Looked up on this thread, as the links were: a look that runs within a patience of its own waits for no other.
+        var opened = Read(full);
+        string? named = answer is not null ? Settle(answer, opened, opened is null ? null : Read(answer), () => FinalPath(full))
+            : opened is not null ? FinalPath(full) : null;
+        return named ?? throw new LinkUnresolvedException();
+    }
+
+    // The path at the end of the links, worked out one by one; the path itself when it is no link.
+    private static string Follow(string full)
+    {
         string current = full;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (true)
@@ -53,22 +69,16 @@ internal static class FileIdentity
             string? link;
             // A target that cannot be reached is where the save goes, and fails, not a circle.
             try { link = info.LinkTarget; }
-            catch { break; }
+            catch when (!info.Exists) { break; }
+            catch { throw new LinkUnresolvedException(); }
             if (link is null)
                 break;
             if (!seen.Add(current) || seen.Count > MaxLinks)
                 throw new LinkCycleException();
             link = Qualified(link);
-            // The system follows a relative link from the folder a folder link leads to, but from a junction's own place.
-            current = Path.IsPathFullyQualified(link) ? Path.GetFullPath(link)
-                : Path.GetFullPath(link, RealFolder(Path.GetDirectoryName(current)!, keepJunctions: true));
+            current = Path.IsPathFullyQualified(link) ? Path.GetFullPath(link) : Path.GetFullPath(link, BaseFolder(Path.GetDirectoryName(current)!));
         }
-        // A path without a link stays as it was written, so a mapped drive keeps its letter.
-        if (seen.Count == 0)
-            return current;
-        // Looked up on this thread, as the links were: a look that runs within a patience of its own waits for no other.
-        var opened = Read(full);
-        return Settle(current, opened, opened is null ? null : Read(current), () => FinalPath(full)) ?? throw new LinkUnresolvedException();
+        return current;
     }
 
     /// <summary>The file a path through a link names, once the file the system opens by it is known: the answer
@@ -82,57 +92,91 @@ internal static class FileIdentity
 
     /// <summary>The folder with each link in it replaced by where it leads, from the top down, as the system walks it; as
     /// written when that fails. Windows says that a folder link is there also when the folder it leads to is not, so
-    /// whether a folder or its drive is there is asked of this one. With <paramref name="keepJunctions"/> a junction stays as
-    /// written, as it does in the name the system follows a relative link from.</summary>
-    internal static string RealFolder(string folder, bool keepJunctions = false)
+    /// whether a folder or its drive is there is asked of this one.</summary>
+    internal static string RealFolder(string folder)
     {
         try
         {
-            string real = Path.GetPathRoot(folder)!;
-            var parts = new Stack<string>(Parts(folder[real.Length..]).Reverse());
-            int hops = 0;
-            while (parts.TryPop(out string? part))
-            {
-                if (part == ".")
-                    continue;
-                if (part == "..")
-                {
-                    real = Path.GetDirectoryName(real) ?? real;
-                    continue;
-                }
-                string next = Path.Combine(real, part);
-                string? link = new DirectoryInfo(next).LinkTarget is { } target ? Qualified(target) : null;
-                if (link is null || keepJunctions && IsJunction(next))
-                {
-                    real = next;
-                    continue;
-                }
-                if (++hops > MaxLinks)
-                    throw new LinkCycleException();
-                if (Path.IsPathFullyQualified(link))
-                {
-                    link = Path.GetFullPath(link);
-                    real = Path.GetPathRoot(link)!;
-                    link = link[real.Length..];
-                }
-                else if (Path.GetPathRoot(link) is { Length: 1 })
-                {
-                    // Written from the root of a drive without naming one: the drive the link is on.
-                    real = Path.GetPathRoot(real)!;
-                }
-                foreach (string linked in Parts(link).Reverse())
-                    parts.Push(linked);
-            }
-            return real;
+            // The folder links first, as only the name with its junctions says where a relative one leads.
+            return Walk(Walk(folder, keepJunctions: true), keepJunctions: false);
         }
-        catch (LinkCycleException)
-        {
-            throw;
-        }
-        catch
+        catch (Exception ex) when (ex is not (LinkCycleException or LinkUnresolvedException))
         {
             return folder;
         }
+    }
+
+    // The folder the system follows a relative link from; a look that fails tells nothing, so nothing is saved by it.
+    private static string BaseFolder(string folder)
+    {
+        // On a share the server follows the junctions, by a name that is not known here.
+        if (OnShare(folder))
+            throw new LinkUnresolvedException();
+        try { return Walk(folder, keepJunctions: true); }
+        catch (Exception ex) when (ex is not LinkCycleException) { throw new LinkUnresolvedException(); }
+    }
+
+    private static bool OnShare(string folder)
+    {
+        string root = Path.GetPathRoot(folder)!;
+        return root.StartsWith(@"\\", StringComparison.Ordinal) ? !root.StartsWith(@"\\?\", StringComparison.Ordinal)
+            : new DriveInfo(root).DriveType == DriveType.Network;
+    }
+
+    private static string Walk(string folder, bool keepJunctions)
+    {
+        int hops = 0;
+        return Walk(folder, keepJunctions, ref hops, out _);
+    }
+
+    // In the name the system goes by, a folder link gives way to where it leads. A junction stays as written, unless its own
+    // target runs through a folder link.
+    private static string Walk(string folder, bool keepJunctions, ref int hops, out bool followed)
+    {
+        followed = false;
+        string real = Path.GetPathRoot(folder)!;
+        var parts = new Stack<string>(Parts(folder[real.Length..]).Reverse());
+        while (parts.TryPop(out string? part))
+        {
+            if (part == ".")
+                continue;
+            if (part == "..")
+            {
+                real = Path.GetDirectoryName(real) ?? real;
+                continue;
+            }
+            string next = Path.Combine(real, part);
+            string? link = new DirectoryInfo(next).LinkTarget is { } target ? Qualified(target) : null;
+            if (link is null)
+            {
+                real = next;
+                continue;
+            }
+            if (++hops > MaxLinks)
+                throw new LinkCycleException();
+            if (keepJunctions && IsJunction(ReparseTag(next)))
+            {
+                string through = Walk(Path.GetFullPath(link), true, ref hops, out bool moved);
+                real = moved ? through : next;
+                followed |= moved;
+                continue;
+            }
+            followed = true;
+            if (Path.IsPathFullyQualified(link))
+            {
+                link = Path.GetFullPath(link);
+                real = Path.GetPathRoot(link)!;
+                link = link[real.Length..];
+            }
+            else if (Path.GetPathRoot(link) is { Length: 1 })
+            {
+                // Written from the root of a drive without naming one: the drive the link is on.
+                real = Path.GetPathRoot(real)!;
+            }
+            foreach (string linked in Parts(link).Reverse())
+                parts.Push(linked);
+        }
+        return real;
     }
 
     /// <summary>A link's target as a path: a folder that is a mounted disk leads to the volume itself, which .NET
@@ -140,11 +184,26 @@ internal static class FileIdentity
     internal static string Qualified(string link) =>
         link.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase) ? @"\\?\" + link : link;
 
-    // A junction or a mounted disk; .NET gives the target of these and of a folder link alike.
-    private static bool IsJunction(string folder)
+    /// <summary>Whether a reparse tag is that of a junction or a mounted disk, and not of a folder link. Any other tag, or
+    /// none because the look failed, does not say how the system goes on.</summary>
+    internal static bool IsJunction(uint? tag) => tag switch
     {
-        using var find = FindFirstFileW(folder, out var found);
-        return !find.IsInvalid && (found.Attributes & (uint)FileAttributes.ReparsePoint) != 0 && found.ReparseTag == MountPointTag;
+        MountPointTag => true,
+        FolderLinkTag => false,
+        _ => throw new LinkUnresolvedException(),
+    };
+
+    // .NET gives the target of a junction and of a folder link alike. Opening the folder itself needs no right to list the one it is in.
+    private static uint? ReparseTag(string folder)
+    {
+        string path = folder.StartsWith(@"\\?\", StringComparison.Ordinal) ? folder
+            : folder.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + folder[2..]
+            : @"\\?\" + folder;
+        using var handle = CreateFileW(path, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open,
+            BackupSemantics | OpenReparsePoint, IntPtr.Zero);
+        return !handle.IsInvalid && GetFileInformationByHandleEx(handle, FileAttributeTagInfo, out var info, Marshal.SizeOf<AttributeTag>())
+            ? info.ReparseTag
+            : null;
     }
 
     private static string[] Parts(string path) =>
@@ -213,31 +272,23 @@ internal static class FileIdentity
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint length, uint flags);
 
     private const uint MountPointTag = 0xA0000003;
+    private const uint FolderLinkTag = 0xA000000C;
+    private const uint BackupSemantics = 0x02000000;
+    private const uint OpenReparsePoint = 0x00200000;
+    private const int FileAttributeTagInfo = 9;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern FindHandle FindFirstFileW(string path, out FindData found);
+    private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share, IntPtr security, FileMode mode,
+        uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool FindClose(IntPtr find);
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out AttributeTag information, int size);
 
-    private sealed class FindHandle() : SafeHandleZeroOrMinusOneIsInvalid(ownsHandle: true)
-    {
-        protected override bool ReleaseHandle() => FindClose(handle);
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct FindData
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AttributeTag
     {
         public uint Attributes;
-        public uint CreationTimeLow, CreationTimeHigh;
-        public uint LastAccessTimeLow, LastAccessTimeHigh;
-        public uint LastWriteTimeLow, LastWriteTimeHigh;
-        public uint FileSizeHigh, FileSizeLow;
-        public uint ReparseTag, Reserved;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string Name;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
-        public string ShortName;
+        public uint ReparseTag;
     }
 
     [StructLayout(LayoutKind.Sequential)]
