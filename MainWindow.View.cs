@@ -37,7 +37,8 @@ public partial class MainWindow
 
     private void StatusBar_Click(object sender, RoutedEventArgs e)
     {
-        StatusBarControl.Visibility = StatusBarMenuItem.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+        // A sentence about unsaved tabs that are not kept stays in sight while it stands.
+        StatusBarControl.Visibility = StatusBarMenuItem.IsChecked || _sessionSentence is not null ? Visibility.Visible : Visibility.Collapsed;
         ScheduleSettingsSave();
     }
 

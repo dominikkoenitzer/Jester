@@ -13,15 +13,23 @@ public partial class MainWindow
 
     private void OnEditorTextChanged(DocumentTab tab)
     {
-        if (_isLoadingFile)
+        if (!TakeEdit(tab, _isLoadingFile))
             return;
 
-        tab.IsDirty = true;
-        tab.FileGone = false;
         ScheduleSessionSave();
 
         if (ReferenceEquals(tab, Active))
             ScheduleStatusUpdate(textChanged: true);
+    }
+
+    /// <summary>Takes a change of the tab's text as an edit, so the tab is unsaved; false while a text is put in, which is none.</summary>
+    internal static bool TakeEdit(DocumentTab tab, bool loading)
+    {
+        if (loading)
+            return false;
+        tab.IsDirty = true;
+        tab.FileGone = false;
+        return true;
     }
 
     private void OnEditorSelectionChanged(DocumentTab tab)

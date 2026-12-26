@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -65,12 +66,17 @@ public partial class MainWindow
                 AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
 
-        DocumentTab target = _docs.Count == 1 && IsPristineEmpty(_docs[0])
-            ? _docs[0]
-            : CreateEmptyTab(select: false);
+        var target = OpenInto(_docs, reuseBlank: true, text, full, encoding, stamp, hash, () => CreateEmptyTab(select: false),
+            ref _isLoadingFile, out var failure);
+        if (target is null)
+        {
+            MessageBox.Show(this, OpenFailure(full, failure!),
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
 
         bool alreadyActive = ReferenceEquals(target, Active);
-        LoadInto(target, text, full, encoding, stamp, hash);
+        AfterFill(target);
         Tabs.SelectedItem = target;
         // Selecting the tab that is already selected raises no SelectionChanged, which would refresh these.
         if (alreadyActive)
@@ -651,22 +657,63 @@ public partial class MainWindow
             return false;
         }
 
-        if (tab.IsDirty)
+        DocumentTab? copy = null;
+        var filled = ReloadInto(_docs, tab, path, text, encoding, chosen, stamp, hash, () => copy = CreateEmptyTab(select: false),
+            ref _isLoadingFile, out var failure);
+        // The unsaved text is in the new tab now: what the session keeps of it goes with it.
+        if (copy is not null && _docs.Contains(copy))
+            _session.Moved(tab, copy);
+        if (filled != Filled.Done)
         {
-            var copy = CreateEmptyTab(select: false);
-            LoadInto(copy, tab.Editor.Text, null, tab.Encoding);
-            copy.IsDirty = true;
-            _docs.Move(_docs.IndexOf(copy), _docs.IndexOf(tab) + 1);
+            MessageBox.Show(this, OpenFailure(path, failure!),
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            ScheduleSessionSave();
+            RefreshStatus();
+            UpdateTitle();
+            return false;
         }
 
-        LoadInto(tab, text, path, encoding, stamp, hash);
-        tab.EncodingChosen = chosen is not null && ReferenceEquals(encoding, chosen);
+        AfterFill(tab);
         Tabs.SelectedItem = tab;
         ScheduleSessionSave();
         RefreshStatus();
         UpdateTitle();
         SyncFormatMenus();
         return true;
+    }
+
+    /// <summary>Puts the text read again in the tab. Unsaved text first moves to a new tab from <paramref name="create"/> beside
+    /// it; when that tab cannot be filled it goes again and nothing is reloaded. When the tab then cannot be filled, the new tab
+    /// goes again once the tab is seen to hold its old text whole, and else stays, as it holds the last copy.</summary>
+    internal static Filled ReloadInto(ObservableCollection<DocumentTab> docs, DocumentTab tab, string path, string text, Encoding encoding,
+        Encoding? chosen, DiskStamp? stamp, byte[] hash, Func<DocumentTab> create, ref bool loading, out Exception? failure)
+    {
+        DocumentTab? copy = null;
+        if (tab.IsDirty)
+        {
+            string unsaved;
+            try { unsaved = tab.Editor.Text; }
+            catch (Exception ex)
+            {
+                failure = ex;
+                return Filled.OldKept;
+            }
+            copy = create();
+            if (Fill(copy, unsaved, null, tab.Encoding, null, null, ref loading, out failure) != Filled.Done)
+            {
+                docs.Remove(copy);
+                return Filled.OldKept;
+            }
+            copy.IsDirty = true;
+            docs.Move(docs.IndexOf(copy), docs.IndexOf(tab) + 1);
+        }
+
+        var filled = Fill(tab, text, path, encoding, stamp, hash, ref loading, out failure);
+        if (filled == Filled.Done)
+            tab.EncodingChosen = chosen is not null && ReferenceEquals(encoding, chosen);
+        else if (filled == Filled.OldKept && copy is not null)
+            docs.Remove(copy);
+        return filled;
     }
 
     /// <summary>The tabs on the file at the path, found by the file's identity, so another name for
@@ -978,12 +1025,31 @@ public partial class MainWindow
                 AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
 
-        LoadInto(tab, text, path, encoding, stamp, hash);
-        tab.EncodingChosen = true;
+        if (Reopened(tab, text, path, encoding, stamp, hash, ref _isLoadingFile, out var failure) != Filled.Done)
+        {
+            MessageBox.Show(this, OpenFailure(path, failure!),
+                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            ScheduleSessionSave();
+            RefreshStatus();
+            UpdateTitle();
+            return;
+        }
+
+        AfterFill(tab);
         ScheduleSessionSave();
         RefreshStatus();
         UpdateTitle();
         SyncFormatMenus();
+    }
+
+    /// <summary>Puts the file read in the encoding the owner chose in its tab, so that a reload tries that encoding first.</summary>
+    internal static Filled Reopened(DocumentTab tab, string text, string path, Encoding encoding, DiskStamp? stamp, byte[] hash,
+        ref bool loading, out Exception? failure)
+    {
+        var filled = Fill(tab, text, path, encoding, stamp, hash, ref loading, out failure);
+        if (filled == Filled.Done)
+            tab.EncodingChosen = true;
+        return filled;
     }
 
     /// <summary>Whether reopening a tab in another encoding asks first, as it replaces the tab's text. It asks nothing

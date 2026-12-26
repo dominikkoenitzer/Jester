@@ -69,7 +69,7 @@ The menus open with Alt+F (File), Alt+E (Edit), Alt+O (Format) and Alt+V (View).
 - Font and zoom apply to every tab. Font sizes from 1 to 512 points; zoom from 20% to 500% in steps of 10%.
 - Changing the encoding in Format, Encoding marks the tab as unsaved; the file changes only when the user saves. File, Reopen with Encoding reads the file from disk again in the chosen encoding; it is available only for a tab with a file, and when the tab has unsaved changes it asks first, because reopening discards them, and also when another program changed the file, because reopening replaces the text in the tab. A file that the chosen encoding cannot give back byte for byte stays as it was, and a message says so. Converting line endings is an edit that Undo takes back. Enter always inserts the line ending the tab already uses.
 - Tab names: an unsaved tab shows a dot after its name (screen readers hear a leading `*`). New tabs are called Untitled, Untitled 2 and so on. A restored tab whose file changed on disk since the unsaved edits shows `(changed on disk)`. When another program changes the content of an open file, Jester asks on getting the focus whether to reload it or keep the text in the tab, which then shows `(changed on disk)`; a file whose time alone changed, as sync programs and network drives do, is not asked about. A tab that shows `(changed on disk)` asks before every save over its file, and so does a save over a file that changed or was deleted since. When another program deletes or renames the file of a tab without edits, also together with its folder, while the drive or share it is on still answers, the tab counts as unsaved: closing it asks once whether to save it there again, a yes makes a deleted folder anew, and the session keeps its text. A save through a symbolic link writes the file it leads to and keeps the link; a file that also has a second name asks first, because that name keeps the old text. A reload moves unsaved text to a new tab.
-- The status bar shows characters, lines, line and column (plus the selection size), zoom, line ending and encoding.
+- The status bar shows characters, lines, line and column (plus the selection size), zoom, line ending and encoding. While unsaved tabs cannot be kept for the next start, it also says so in one sentence, shown even when the status bar is hidden: that Jester tries again, or which tab is too large to keep.
 - PDF export: A4 page, 2 cm margins, the file name as a heading, page numbers as "Page N of M" at the bottom, the editor's font at 6 to 24 points. Long lines wrap. Jester offers to open the PDF afterwards.
 
 ## Files on disk
@@ -77,7 +77,7 @@ The menus open with Alt+F (File), Alt+E (Edit), Alt+O (Format) and Alt+V (View).
 Jester keeps everything in `%AppData%\Jester` (usually `C:\Users\<name>\AppData\Roaming\Jester`):
 
 - `settings.json`: preferences, window size and position, recent files.
-- `sessions\`: one `<id>.json` per window with its tabs, including unsaved text, and a `<id>.lock` while that window runs.
+- `sessions\`: one `<id>.json` per window with its tabs, including unsaved text, one more for each tab whose unsaved text was left out of its session, and a `<id>.lock` while that window runs.
 - `crash.log`: details of unexpected errors.
 
 Formats and safe ways to change them are in [references/files.md](references/files.md).

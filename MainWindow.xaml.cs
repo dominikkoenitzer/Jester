@@ -323,9 +323,9 @@ public partial class MainWindow : ThemedWindow
                     _askAtStart.Add((Path.GetFullPath(path), text, encoding, stamp, hash));
                 return null;
             }
-            var tab = CreateEmptyTab(select: false);
-            LoadInto(tab, text, Path.GetFullPath(path), encoding, stamp, hash);
-            return tab;
+            // A tab whose text cannot be put in goes again.
+            return OpenInto(_docs, reuseBlank: false, text, Path.GetFullPath(path), encoding, stamp, hash, () => CreateEmptyTab(select: false),
+                ref _isLoadingFile, out _);
         }
         catch
         {
@@ -370,8 +370,15 @@ public partial class MainWindow : ThemedWindow
                 || MessageBox.Show(this, $"{DisplayName(file.Path)} does not look like a text file.\n\nOpen it anyway?",
                     AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                 continue;
-            var target = _docs.Count == 1 && IsPristineEmpty(_docs[0]) ? _docs[0] : CreateEmptyTab(select: false);
-            LoadInto(target, file.Text, file.Path, file.Encoding, file.Stamp, file.Hash);
+            var target = OpenInto(_docs, reuseBlank: true, file.Text, file.Path, file.Encoding, file.Stamp, file.Hash,
+                () => CreateEmptyTab(select: false), ref _isLoadingFile, out var failure);
+            // One that cannot be put in a tab is said, and the files after it are still asked about.
+            if (target is null)
+            {
+                MessageBox.Show(this, OpenFailure(file.Path, failure!), AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                continue;
+            }
+            AfterFill(target);
             Tabs.SelectedItem = target;
         }
         _askAtStart.Clear();
@@ -479,18 +486,25 @@ public partial class MainWindow : ThemedWindow
 
     /// <summary>Invoked during OS session end: returns false when the user cancels
     /// (or a save fails), signalling that the shutdown should be blocked. Once the
-    /// session is written every unsaved tab is kept, so there is nothing to ask.</summary>
+    /// session is written every unsaved tab it holds is kept, so only those left out are asked about.</summary>
     public bool PromptToSaveBeforeShutdown()
     {
         RecheckBeforeSessionEnds(_docs);
-        return SaveSession() || ConfirmCloseAll();
+        return ConfirmNotKept(SaveSession());
     }
 
-    private bool ConfirmCloseAll()
+    /// <summary>Asks about each tab the session does not keep. Only once every one is answered, so that the window
+    /// closes, do their own session files count as answered for.</summary>
+    private bool ConfirmNotKept(SessionWrite write)
     {
-        foreach (var tab in _docs.ToList())
+        var answered = new List<DocumentTab>();
+        foreach (var tab in CloseAsks(_docs.ToList(), write))
+        {
             if (!ConfirmClose(tab))
                 return false;
+            answered.Add(tab);
+        }
+        _session.Answered(answered);
         return true;
     }
 
@@ -500,7 +514,7 @@ public partial class MainWindow : ThemedWindow
         // editor, so closing does not ask about them. Only when the session cannot be
         // written would closing lose them, and then the user decides as before.
         RecheckBeforeSessionEnds(_docs);
-        if (!SaveSession() && !ConfirmCloseAll())
+        if (!ConfirmNotKept(SaveSession()))
         {
             e.Cancel = true;
             return;

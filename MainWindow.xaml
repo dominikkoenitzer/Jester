@@ -94,6 +94,11 @@
                 Background="{DynamicResource WindowBackgroundBrush}"
                 BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1,0,0">
             <Grid Margin="16,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <Grid.Resources>
                     <Style TargetType="TextBlock">
                         <Setter Property="Foreground" Value="{DynamicResource StatusTextBrush}" />
@@ -102,7 +107,9 @@
                     </Style>
                 </Grid.Resources>
                 <TextBlock x:Name="DocInfo" HorizontalAlignment="Left" Text="0 chars · 1 lines" />
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock x:Name="SessionInfo" Grid.Column="1" Margin="24,0" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
                     <TextBlock x:Name="PositionInfo" Text="Ln 1, Col 1" Margin="0,0,24,0" />
                     <TextBlock x:Name="ZoomInfo" Text="100%" Margin="0,0,24,0" />
                     <TextBlock x:Name="LineEndingInfo" Text="Windows (CRLF)" Margin="0,0,24,0" />

@@ -90,8 +90,10 @@ internal static class SessionState
         };
     }
 
-    /// <summary>A snapshot of the given tabs; the active index counts only the tabs kept.</summary>
-    public static SessionSnapshot Snapshot(IReadOnlyList<SessionTab?> tabs, int selectedIndex, DateTime savedUtc)
+    /// <summary>A snapshot of the given tabs; the active index counts only the tabs kept. Carried stored tabs stand first, so
+    /// that Merge gives a file's name to the edits typed since, and are not the active tab while the window has one.</summary>
+    public static SessionSnapshot Snapshot(IReadOnlyList<SessionTab?> tabs, int selectedIndex, DateTime savedUtc,
+        IReadOnlyList<SessionTab>? carried = null)
     {
         var kept = new List<SessionTab>();
         int active = 0;
@@ -102,11 +104,12 @@ internal static class SessionState
             if (tabs[i] is { } tab)
                 kept.Add(tab);
         }
+        int lead = kept.Count > 0 ? carried?.Count ?? 0 : 0;
         return new SessionSnapshot
         {
             SavedUtc = savedUtc,
-            ActiveTab = Math.Clamp(active, 0, Math.Max(0, kept.Count - 1)),
-            Tabs = kept,
+            ActiveTab = lead + Math.Clamp(active, 0, Math.Max(0, kept.Count - 1)),
+            Tabs = [.. carried ?? [], .. kept],
         };
     }
 

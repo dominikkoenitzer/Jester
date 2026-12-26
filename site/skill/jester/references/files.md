@@ -54,11 +54,11 @@ To reset every preference, close Jester and delete `settings.json`.
 
 One session per Jester window, so several windows never overwrite each other:
 
-- `<id>.json`: the window's tabs, in order.
-- `<id>.lock`: exists while that window runs. Windows deletes it when the window closes, also after a crash.
+- `<id>.json`: the window's tabs, in order. A window also has one for each tab whose unsaved text was left out of its session, holding only that tab with the last version of its text that was kept.
+- `<id>.lock`: exists while the window of that `<id>.json` runs. Windows deletes it when the window closes, also after a crash.
 - `<id>.json.<random>.tmp`: present for a moment while a session is written.
 
-A window writes its session about 2 seconds after the last change, at the latest about 12 seconds after the first one while typing goes on, when it closes, and when Windows shuts down. Before those last two writes it looks for files deleted by another program, so a tab without edits whose file is gone, also together with its folder, keeps its text in the session while the drive or share it was on still answers. On start, a window takes over every session whose window is no longer running, opens their tabs (oldest session first), and deletes those files once its own session is written. A saved file open in several sessions comes back once. When two sessions hold unsaved edits to the same file, the newest stays on the file and the older edits come back as Untitled tabs.
+A window writes its session about 2 seconds after the last change, at the latest about 12 seconds after the first one while typing goes on, when it closes, and when Windows shuts down. Before those last two writes it looks for files deleted by another program, so a tab without edits whose file is gone, also together with its folder, keeps its text in the session while the drive or share it was on still answers. When a write fails, as on a full disk, the status bar says that unsaved tabs could not be kept, also when it is hidden, and the window tries again about every 10 seconds until a write succeeds. An unsaved text too large to keep is left out and the rest is written; the status bar names its tab, and closing the window asks about that tab alone. The last version of that text that was kept stays in a file of its own, written before the session without it, until a newer version is kept or the tab was answered for and the window closed. On start, a window takes over every session whose window is no longer running, opens their tabs (oldest session first), and deletes those files once its own session, and the file of any tab left out, is written. A stored tab whose text cannot be opened stays in the window's session as it was, so it is there at the next start, and a message names it. A saved file open in several sessions comes back once. When two sessions hold unsaved edits to the same file, the newest stays on the file and the older edits come back as Untitled tabs.
 
 Each `<id>.json` is compact JSON:
 
@@ -83,7 +83,7 @@ Each `<id>.json` is compact JSON:
 
 | Key | Meaning |
 | --- | --- |
-| `SavedUtc` | When the session was written. |
+| `SavedUtc` | When the session was written; in the file of a tab left out, when the version it holds was written. |
 | `ActiveTab` | Index into `Tabs` of the selected tab. |
 | `Path` | The tab's file, or `null` for an Untitled tab. |
 | `Text` | The unsaved text, or `null` for a saved file, which is read from disk on start. |
