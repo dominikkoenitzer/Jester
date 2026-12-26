@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
+using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Rendering;
 using Xunit;
 
@@ -271,6 +272,94 @@ public class LongLineTests
         var (replaced, count) = TextSearch.ReplaceAll(view.Editor.Text, "crossover", "x", true);
         Assert.Equal(1, count);
         Assert.Equal(text.Replace("crossover", "x"), replaced);
+    });
+
+    [Theory]
+    [InlineData(false, "made", "MADE")]
+    [InlineData(true, "made", "MADE")]
+    [InlineData(true, "words", "w")]
+    public void ReplaceAllReachesPastALongLine(bool wrap, string search, string replace) => StaThread.Run(() =>
+    {
+        // The word that changes length is in the long line alone.
+        string text = Words(20_000) + "\nmade up\n";
+        var view = Shown(text, wrap);
+        Assert.Equal("LF", view.Lines.LineEnding);
+
+        Assert.True(MainWindow.ReplaceAllIn(view.Editor, search, replace, matchCase: true) > 1000);
+        view.UpdateLayout();
+        Assert.Equal(text.Replace(search, replace), view.Editor.Text);
+        Assert.Equal("LF", view.Lines.LineEnding);
+        Assert.NotEmpty(RowsInView(view));
+
+        view.Editor.Undo();
+        view.UpdateLayout();
+        Assert.Equal(text, view.Editor.Text);
+        Assert.Equal("LF", view.Lines.LineEnding);
+        Assert.NotEmpty(RowsInView(view));
+    });
+
+    [Fact]
+    public void AReturnAtTheEndOfALongLineCanBecomeANewline() => StaThread.Run(() =>
+    {
+        string line = Words(20_000);
+        var view = Shown(line + "\rmade up", wrap: true);
+
+        view.Editor.Document.Replace(line.Length, 1, "\n");
+        view.UpdateLayout();
+
+        Assert.Equal(line + "\nmade up", view.Editor.Text);
+        Assert.Equal("LF", view.Lines.LineEnding);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WordKeysTakeAVeryLongWordWhole(bool wrap) => StaThread.Run(() =>
+    {
+        string before = Words(14_000), after = " " + Words(14_000), word = new('a', 40_000);
+        int start = before.Length, end = start + word.Length;
+        Assert.EndsWith(" ", before);
+
+        EditorView At(int offset)
+        {
+            var view = Shown(before + word + after, wrap);
+            view.Editor.CaretOffset = offset;
+            view.Editor.TextArea.Caret.BringCaretToView();
+            view.UpdateLayout();
+            Assert.Equal(offset, view.Editor.CaretOffset);
+            return view;
+        }
+
+        var view = At(end);
+        EditingCommands.DeletePreviousWord.Execute(null, view.Editor.TextArea);
+        view.UpdateLayout();
+        Assert.Equal(before + after, view.Editor.Text);
+        Assert.Equal(start, view.Editor.CaretOffset);
+
+        // The next word starts after the blank, which goes too, as with any word.
+        view = At(start);
+        EditingCommands.DeleteNextWord.Execute(null, view.Editor.TextArea);
+        view.UpdateLayout();
+        Assert.Equal(before + after[1..], view.Editor.Text);
+        Assert.Equal(start, view.Editor.CaretOffset);
+
+        view = At(end);
+        EditingCommands.MoveLeftByWord.Execute(null, view.Editor.TextArea);
+        Assert.Equal(start, view.Editor.CaretOffset);
+        view.UpdateLayout();
+        Assert.Equal(start, view.Editor.CaretOffset);
+        EditingCommands.SelectRightByWord.Execute(null, view.Editor.TextArea);
+        Assert.Equal((start, word.Length + 1), (view.Editor.SelectionStart, view.Editor.SelectionLength));
+
+        // A double click looks back for the start of the word and from there for its end.
+        foreach (int click in new[] { start + 20, start + 20_000, end - 20 })
+        {
+            view = At(click);
+            var line = view.Editor.TextArea.TextView.VisualLines[0];
+            int from = line.GetNextCaretPosition(line.GetVisualColumn(click) + 1, LogicalDirection.Backward, CaretPositioningMode.WordStartOrSymbol, false);
+            int to = line.GetNextCaretPosition(from, LogicalDirection.Forward, CaretPositioningMode.WordBorderOrSymbol, false);
+            Assert.Equal((start, end), (line.GetRelativeOffset(from), line.GetRelativeOffset(to)));
+        }
     });
 
     // What Copy would put on the clipboard, which stays untouched.
