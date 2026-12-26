@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -21,6 +22,7 @@ namespace Jester;
 internal sealed class EditorView : Grid
 {
     private readonly LineNumberMargin _margin;
+    private readonly LongLines _longLines;
     private readonly Grid _textArea;
     private readonly Canvas _highlightLayer;
     private readonly Rectangle _currentLineHighlight;
@@ -57,7 +59,10 @@ internal sealed class EditorView : Grid
             Background = Brushes.Transparent,
         };
         Editor.SetResourceReference(Control.ForegroundProperty, "EditorForegroundBrush");
+        // A screen reader stops here, not at the editor around it.
+        AutomationProperties.SetName(Editor.TextArea, "Text");
         Configure(Editor);
+        _longLines = new LongLines(Editor);
         GroupTyping(Editor.TextArea);
         Editor.ContextMenu = BuildContextMenu();
 
@@ -150,7 +155,9 @@ internal sealed class EditorView : Grid
     {
         try
         {
-            var location = Editor.Document.GetLocation(Math.Clamp(offset, 0, Editor.Document.TextLength));
+            offset = Math.Clamp(offset, 0, Editor.Document.TextLength);
+            _longLines.Reveal(offset);
+            var location = Editor.Document.GetLocation(offset);
             Editor.ScrollTo(location.Line, location.Column);
         }
         catch
