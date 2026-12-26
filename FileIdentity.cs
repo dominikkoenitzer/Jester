@@ -98,7 +98,7 @@ internal static class FileIdentity
         try
         {
             // The folder links first, as only the name with its junctions says where a relative one leads.
-            return Walk(Walk(folder, keepJunctions: true), keepJunctions: false);
+            return Walk(Walk(folder, keepJunctions: true, out _), keepJunctions: false, out _);
         }
         catch (Exception ex) when (ex is not (LinkCycleException or LinkUnresolvedException))
         {
@@ -109,32 +109,37 @@ internal static class FileIdentity
     // The folder the system follows a relative link from; a look that fails tells nothing, so nothing is saved by it.
     private static string BaseFolder(string folder)
     {
-        // On a share the server follows the junctions, by a name that is not known here.
-        if (OnShare(folder))
-            throw new LinkUnresolvedException();
-        try { return Walk(folder, keepJunctions: true); }
+        string name;
+        bool unsure;
+        try { name = Walk(folder, keepJunctions: true, out unsure); }
         catch (Exception ex) when (ex is not LinkCycleException) { throw new LinkUnresolvedException(); }
+        return unsure ? throw new LinkUnresolvedException() : name;
     }
 
-    private static bool OnShare(string folder)
+    /// <summary>Whether a path is on a share, by its root: a network path, also with \\?\ in front, or a mapped drive.</summary>
+    internal static bool OnShare(string path)
     {
-        string root = Path.GetPathRoot(folder)!;
-        return root.StartsWith(@"\\", StringComparison.Ordinal) ? !root.StartsWith(@"\\?\", StringComparison.Ordinal)
-            : new DriveInfo(root).DriveType == DriveType.Network;
+        string root = Path.GetPathRoot(path)!;
+        return root.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+            || (root.StartsWith(@"\\", StringComparison.Ordinal) ? !root.StartsWith(@"\\?\", StringComparison.Ordinal)
+                : new DriveInfo(root).DriveType == DriveType.Network);
     }
 
-    private static string Walk(string folder, bool keepJunctions)
+    private static string Walk(string folder, bool keepJunctions, out bool unsure)
     {
         int hops = 0;
-        return Walk(folder, keepJunctions, ref hops, out _);
+        unsure = false;
+        return Walk(folder, keepJunctions, inJunction: false, ref hops, ref unsure, out _);
     }
 
     // In the name the system goes by, a folder link gives way to where it leads. A junction stays as written, unless its own
-    // target runs through a folder link.
-    private static string Walk(string folder, bool keepJunctions, ref int hops, out bool followed)
+    // target runs through a folder link. Unsure says that the name cannot be told: on a share the server follows the
+    // junctions, by a name that is not known here, and a relative folder link in a junction's target moves the name differently.
+    private static string Walk(string folder, bool keepJunctions, bool inJunction, ref int hops, ref bool unsure, out bool followed)
     {
         followed = false;
         string real = Path.GetPathRoot(folder)!;
+        unsure |= OnShare(real);
         var parts = new Stack<string>(Parts(folder[real.Length..]).Reverse());
         while (parts.TryPop(out string? part))
         {
@@ -156,16 +161,18 @@ internal static class FileIdentity
                 throw new LinkCycleException();
             if (keepJunctions && IsJunction(ReparseTag(next)))
             {
-                string through = Walk(Path.GetFullPath(link), true, ref hops, out bool moved);
+                string through = Walk(Path.GetFullPath(link), true, inJunction: true, ref hops, ref unsure, out bool moved);
                 real = moved ? through : next;
                 followed |= moved;
                 continue;
             }
             followed = true;
+            unsure |= inJunction && !Path.IsPathFullyQualified(link);
             if (Path.IsPathFullyQualified(link))
             {
                 link = Path.GetFullPath(link);
                 real = Path.GetPathRoot(link)!;
+                unsure |= OnShare(real);
                 link = link[real.Length..];
             }
             else if (Path.GetPathRoot(link) is { Length: 1 })

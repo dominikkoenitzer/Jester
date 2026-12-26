@@ -104,7 +104,20 @@ public class LinkRuleTests : IDisposable
         FolderLink(In("top", "link"), Path.Combine("..", "real"));
         Junction(In("alias", "proj"), In("top", "link", "proj"));
 
-        OpensAndSavesOnly(In("alias", "proj", "a.txt"), In("real", "shared", "a.txt"), In("alias", "shared", "a.txt"), In("top", "shared", "a.txt"));
+        string path = In("alias", "proj", "a.txt");
+        string[] places = [In("alias", "shared", "a.txt"), In("real", "shared", "a.txt"), In("top", "shared", "a.txt")];
+        foreach (string place in places)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(place)!);
+            File.WriteAllText(place, place);
+        }
+        string opened = File.ReadAllText(path);
+        Assert.Equal(opened, FileIdentity.Target(path), ignoreCase: true);
+
+        File.Delete(opened);
+        Assert.Throws<LinkUnresolvedException>(() => MainWindow.SafeWrite(path, "new", new UTF8Encoding(false), FileOps.Real));
+        Assert.False(File.Exists(opened));
+        Assert.All(places.Where(place => place != opened), place => Assert.Equal(place, File.ReadAllText(place)));
     }
 
     [WindowsLinkFact]
@@ -172,6 +185,15 @@ public class LinkRuleTests : IDisposable
         Assert.False(FileIdentity.IsJunction(0xA000000C));
         Assert.Throws<LinkUnresolvedException>(() => FileIdentity.IsJunction(null));
         Assert.Throws<LinkUnresolvedException>(() => FileIdentity.IsJunction(0x80000017));
+    }
+
+    [WindowsFact]
+    public void AShareIsKnownByItsRoot()
+    {
+        Assert.True(FileIdentity.OnShare(@"\\server\share\a"));
+        Assert.True(FileIdentity.OnShare(@"\\?\UNC\server\share\a"));
+        Assert.False(FileIdentity.OnShare(@"\\?\C:\a"));
+        Assert.False(FileIdentity.OnShare(Path.GetTempPath()));
     }
 
     // Windows opens the file at the first place and none of the others; with that one missing, a save makes it and leaves the others alone.
