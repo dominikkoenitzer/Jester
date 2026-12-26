@@ -161,18 +161,38 @@ public class LinkedFolderTests : IDisposable
         SavesTheFileTheSystemOpens(Example("old", Directory.CreateSymbolicLink));
 
     [WindowsLinkFact]
-    public void OnWindowsALinkInAJunctionLeadsToTheFileTheSystemOpens() =>
-        SavesTheFileTheSystemOpens(Example("old", Junction));
+    public void OnWindowsALinkInAJunctionLeadsToTheFileTheSystemOpens()
+    {
+        // Windows follows a relative link in a junction from where the junction is, not from the folder it leads to.
+        string path = Example("other", Junction);
+        Directory.CreateDirectory(In("alias", "shared"));
+        File.WriteAllText(In("alias", "shared", "a.txt"), "old");
+
+        SavesTheFileTheSystemOpens(path);
+
+        Assert.Equal("other", File.ReadAllText(In("real", "shared", "a.txt")));
+    }
+
+    [WindowsLinkFact]
+    public void OnWindowsALinkInAJunctionWhoseFileIsMissingLeavesTheFileBesideTheRealFolderAlone()
+    {
+        string path = Example("other", Junction);
+        Directory.CreateDirectory(In("alias", "shared"));
+
+        Assert.Throws<FileNotFoundException>(() => File.ReadAllText(path));
+        Assert.Null(DiskStamp.Of(path));
+        MainWindow.SafeWrite(path, "new", new UTF8Encoding(false), FileOps.Real);
+
+        Assert.Equal("new", File.ReadAllText(path));
+        Assert.Equal("new", File.ReadAllText(In("alias", "shared", "a.txt")));
+        Assert.Equal("other", File.ReadAllText(In("real", "shared", "a.txt")));
+    }
 
     // Assumes no rule for "..": the answer is compared with what the system opens by the path.
     private static void SavesTheFileTheSystemOpens(string path)
     {
         Assert.Equal("old", File.ReadAllText(path));
-        string target = FileIdentity.Target(path);
-        // A look has half a second, which a busy machine can use up, so it gets more than one.
-        var ids = FileIdentity.Of([path, target]);
-        for (int i = 0; i < 20 && (ids[0] is null || ids[1] is null); i++)
-            ids = FileIdentity.Of([path, target]);
+        var ids = FileIdentity.Of([path, FileIdentity.Target(path)]);
         Assert.NotNull(ids[0]);
         Assert.Equal(ids[0], ids[1]);
 
