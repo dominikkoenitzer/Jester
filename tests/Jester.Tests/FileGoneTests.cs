@@ -86,18 +86,16 @@ public class FileGoneTests : IDisposable
     [Fact]
     public void AFolderThatCannotBeReachedChangesNothing()
     {
-        string folder = Path.Combine(_dir, "share");
-        Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, "a.txt");
-        File.WriteAllText(path, "words");
+        string path = NoDrive.File(_dir, "a.txt");
 
         StaThread.Run(() =>
         {
             var tab = Clean("words", path);
-            Directory.Delete(folder, recursive: true);
+            // As read while the drive still answered.
+            tab.Disk = new DiskStamp(1, 5);
 
-            var (_, look, _) = Assert.Single(MainWindow.RecheckFiles([tab]));
-            MainWindow.RecheckBeforeSessionEnds([tab]);
+            var (_, look, _) = Assert.Single(MainWindow.RecheckFiles([tab], NoDrive.Ops));
+            MainWindow.RecheckBeforeSessionEnds([tab], NoDrive.Ops);
 
             Assert.Equal(DiskLook.Unknown, look);
             Assert.False(tab.IsDirty);

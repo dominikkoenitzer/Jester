@@ -153,13 +153,13 @@ public class ChangedOnDiskSaveTests : IDisposable
     [Fact]
     public void ClosingAMarkedTabOnAFolderThatDoesNotAnswerAsksAsEver()
     {
-        string path = Path.Combine(_dir, "gone", "a.txt");
+        string path = NoDrive.File(_dir, "a.txt");
 
         StaThread.Run(() =>
         {
             var tab = Marked("mine", path);
 
-            var (_, look, now) = Assert.Single(MainWindow.RecheckFiles([tab]));
+            var (_, look, now) = Assert.Single(MainWindow.RecheckFiles([tab], NoDrive.Ops));
 
             Assert.Equal(CloseAsk.SaveChanges, MainWindow.CloseQuestion(tab, look, now));
             Assert.True(tab.ChangedOnDisk);

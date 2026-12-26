@@ -88,6 +88,9 @@ internal sealed class DocumentTab : INotifyPropertyChanged
     /// <summary>The encoding was chosen through Reopen with Encoding, so a reload tries it first.</summary>
     public bool EncodingChosen { get; set; }
 
+    /// <summary>A yes to saving over another version whose save is still under way.</summary>
+    public SaveYes? PendingYes { get; set; }
+
     /// <summary>File name (or the assigned "Untitled" name) with no dirty marker.</summary>
     public string Name => FilePath is null ? UntitledName : Path.GetFileName(FilePath);
 

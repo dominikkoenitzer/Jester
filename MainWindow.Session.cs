@@ -37,15 +37,16 @@ public partial class MainWindow
             d.IsDirty,
             d.Editor.CaretOffset,
             d.Encoding,
-            d.Disk,
+            // While a yes to saving over another version waits for its save, the stamp from before it.
+            d.PendingYes is { } yes ? yes.Before.Disk : d.Disk,
             d.Hash)).ToList();
         return SessionState.Snapshot(tabs, selectedIndex, savedUtc);
     }
 
     /// <summary>Before the last session is written: a clean tab whose file is gone becomes unsaved,
     /// so that the session keeps its text, and one unsaved only for that is saved again once it is back.</summary>
-    internal static void RecheckBeforeSessionEnds(IEnumerable<DocumentTab> docs) =>
-        RecheckFiles(docs.Where(d => d.FilePath is not null && !d.ChangedOnDisk && (!d.IsDirty || d.FileGone)).ToList());
+    internal static void RecheckBeforeSessionEnds(IEnumerable<DocumentTab> docs, FileOps? files = null) =>
+        RecheckFiles(docs.Where(d => d.FilePath is not null && !d.ChangedOnDisk && (!d.IsDirty || d.FileGone)).ToList(), files);
 
     /// <summary>Writes the session now, on this thread. False when it could not be written.</summary>
     private bool SaveSession()

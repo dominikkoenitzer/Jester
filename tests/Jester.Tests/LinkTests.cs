@@ -97,7 +97,7 @@ public class LinkTests : IDisposable
 
         var ex = Assert.ThrowsAny<Exception>(() => MainWindow.SafeWrite(link, "new", new System.Text.UTF8Encoding(false), FileOps.Real));
 
-        Assert.Equal("The folder for a.txt no longer exists.", MainWindow.SaveFailure(link, ex));
+        Assert.Equal("The folder for a.txt cannot be reached, so it is not saved.", MainWindow.SaveFailure(link, ex));
         Assert.Equal(target, new FileInfo(link).LinkTarget);
         Assert.Equal([link], Directory.GetFiles(_links));
     }
@@ -155,20 +155,20 @@ public class LinkTests : IDisposable
     [SymlinkFact]
     public void AFileBehindALinkOnAFolderThatDoesNotAnswerIsNotGone()
     {
-        string folder = Directory.CreateDirectory(Path.Combine(_dir, "share")).FullName;
-        string target = Write(folder, "a.txt", "words");
+        string target = NoDrive.File(_dir, "a.txt");
         string link = Link(_links, "a.txt", target);
 
         StaThread.Run(() =>
         {
             var tab = Tab("words", link);
             tab.IsDirty = false;
-            Directory.Delete(folder, recursive: true);
+            // As read while the drive still answered.
+            tab.Disk = new DiskStamp(1, 5);
 
-            var (_, look, _) = Assert.Single(MainWindow.RecheckFiles([tab]));
+            var (_, look, _) = Assert.Single(MainWindow.RecheckFiles([tab], NoDrive.Ops));
             Assert.Equal(DiskLook.Unknown, look);
             Assert.False(tab.IsDirty);
-            Assert.Throws<DirectoryNotFoundException>(() => MainWindow.WriteTab([tab], tab, link, FileOps.Real));
+            Assert.Throws<DirectoryNotFoundException>(() => MainWindow.WriteTab([tab], tab, link, NoDrive.Ops));
         });
     }
 

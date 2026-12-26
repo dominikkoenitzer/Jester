@@ -37,31 +37,135 @@ internal static class FileIdentity
 
     /// <summary>The file a path names in the end: the last target of a symbolic link, else the full path,
     /// also for a reparse point that is no link, like a placeholder of a cloud folder. A link that leads
-    /// back to itself throws <see cref="LinkCycleException"/>.</summary>
+    /// back to itself throws <see cref="LinkCycleException"/>; a link whose file the system opens but that
+    /// cannot be named for sure throws <see cref="LinkUnresolvedException"/>.</summary>
     public static string Target(string path)
     {
-        string current = Path.GetFullPath(path);
+        string full = Path.GetFullPath(path);
+        string current = full;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (true)
         {
             var info = new FileInfo(current);
             // Most files are no reparse point at all, which their attributes tell without opening them.
             if (info.Exists && !info.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                return current;
+                break;
             string? link;
             // A target that cannot be reached is where the save goes, and fails, not a circle.
             try { link = info.LinkTarget; }
-            catch { return current; }
+            catch { break; }
             if (link is null)
-                return current;
+                break;
             if (!seen.Add(current) || seen.Count > MaxLinks)
                 throw new LinkCycleException();
-            current = Path.GetFullPath(link, Path.GetDirectoryName(current)!);
+            link = Qualified(link);
+            // The system follows a relative link from the folder the link is really in, not from the name it was reached by.
+            current = Path.IsPathFullyQualified(link) ? Path.GetFullPath(link) : Path.GetFullPath(link, RealFolder(Path.GetDirectoryName(current)!));
         }
+        // A path without a link stays as it was written, so a mapped drive keeps its letter.
+        if (seen.Count == 0)
+            return current;
+        // Looked up on this thread, as the links were: a look that runs within a patience of its own waits for no other.
+        var opened = Read(full);
+        return Settle(current, opened, opened is null ? null : Read(current), () => FinalPath(full)) ?? throw new LinkUnresolvedException();
     }
+
+    /// <summary>The file a path through a link names, once the file the system opens by it is known: the answer
+    /// worked out from the links when that is the same file or cannot be told, else the path Windows gives the
+    /// open file, or null when there is none.</summary>
+    internal static string? Settle(string answer, (ulong Volume, ulong File)? opened, (ulong Volume, ulong File)? answered, Func<string?> finalPath) =>
+        opened is null || opened == answered ? answer : finalPath();
 
     // Windows follows no more links than this in one path either.
     private const int MaxLinks = 63;
+
+    /// <summary>The folder with each link in it replaced by where it leads, from the top down, as the system walks it; as
+    /// written when that fails. Windows says that a folder link is there also when the folder it leads to is not, so
+    /// whether a folder or its drive is there is asked of this one.</summary>
+    internal static string RealFolder(string folder)
+    {
+        try
+        {
+            string real = Path.GetPathRoot(folder)!;
+            var parts = new Stack<string>(Parts(folder[real.Length..]).Reverse());
+            int hops = 0;
+            while (parts.TryPop(out string? part))
+            {
+                if (part == ".")
+                    continue;
+                if (part == "..")
+                {
+                    real = Path.GetDirectoryName(real) ?? real;
+                    continue;
+                }
+                string next = Path.Combine(real, part);
+                string? link = new DirectoryInfo(next).LinkTarget is { } target ? Qualified(target) : null;
+                if (link is null)
+                {
+                    real = next;
+                    continue;
+                }
+                if (++hops > MaxLinks)
+                    throw new LinkCycleException();
+                if (Path.IsPathFullyQualified(link))
+                {
+                    link = Path.GetFullPath(link);
+                    real = Path.GetPathRoot(link)!;
+                    link = link[real.Length..];
+                }
+                else if (Path.GetPathRoot(link) is { Length: 1 })
+                {
+                    // Written from the root of a drive without naming one: the drive the link is on.
+                    real = Path.GetPathRoot(real)!;
+                }
+                foreach (string linked in Parts(link).Reverse())
+                    parts.Push(linked);
+            }
+            return real;
+        }
+        catch (LinkCycleException)
+        {
+            throw;
+        }
+        catch
+        {
+            return folder;
+        }
+    }
+
+    /// <summary>A link's target as a path: a folder that is a mounted disk leads to the volume itself, which .NET
+    /// names without the \\?\ in front.</summary>
+    internal static string Qualified(string link) =>
+        link.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase) ? @"\\?\" + link : link;
+
+    private static string[] Parts(string path) =>
+        path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+
+    // The path Windows gives the open file; null when it gives none.
+    private static string? FinalPath(string path)
+    {
+        try
+        {
+            using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var buffer = new char[32768];
+            uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
+            return length == 0 || length >= buffer.Length ? null : WithoutPrefix(new string(buffer, 0, (int)length));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A final path without its \\?\ prefix, unless Windows would then trim a name that ends in a dot or
+    /// a space, which would be another file.</summary>
+    internal static string WithoutPrefix(string final)
+    {
+        string plain = final.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + final[8..]
+            : final.StartsWith(@"\\?\", StringComparison.Ordinal) ? final[4..]
+            : final;
+        return Path.GetFullPath(plain) == plain ? plain : final;
+    }
 
     /// <summary>How many names the file has, or null when that cannot be told.</summary>
     public static uint? Names(string path)
@@ -95,6 +199,9 @@ internal static class FileIdentity
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleFileInformation information);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint length, uint flags);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct ByHandleFileInformation

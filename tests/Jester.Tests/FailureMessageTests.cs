@@ -83,7 +83,7 @@ public class FailureMessageTests : IDisposable
         string path = Path.Combine(_dir, "gone", "a.txt");
         var ex = Assert.ThrowsAny<Exception>(() => File.WriteAllText(path, "x"));
 
-        Assert.Equal("The folder for a.txt no longer exists.", MainWindow.SaveFailure(path, ex));
+        Assert.Equal("The folder for a.txt cannot be reached, so it is not saved.", MainWindow.SaveFailure(path, ex));
     }
 
     [Fact]
