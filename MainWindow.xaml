@@ -106,7 +106,7 @@
                         <Setter Property="VerticalAlignment" Value="Center" />
                     </Style>
                 </Grid.Resources>
-                <TextBlock x:Name="DocInfo" HorizontalAlignment="Left" Text="0 chars · 1 lines" />
+                <TextBlock x:Name="DocInfo" HorizontalAlignment="Left" Text="0 chars · 1 line" />
                 <TextBlock x:Name="SessionInfo" Grid.Column="1" Margin="24,0" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                 <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">

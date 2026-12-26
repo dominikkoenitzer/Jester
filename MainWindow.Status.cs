@@ -83,8 +83,12 @@ public partial class MainWindow
     {
         if (Active?.View.Lines is not { } lines)
             return;
-        DocInfo.Text = $"{lines.Length:N0} chars  ·  {lines.Count:N0} lines";
+        DocInfo.Text = DocumentInfo(lines.Length, lines.Count);
     }
+
+    /// <summary>The characters and lines the status bar shows, one of each in the singular.</summary>
+    internal static string DocumentInfo(int chars, int lines) =>
+        $"{chars:N0} {(chars == 1 ? "char" : "chars")}  ·  {lines:N0} {(lines == 1 ? "line" : "lines")}";
 
     private void UpdatePositionInfo()
     {

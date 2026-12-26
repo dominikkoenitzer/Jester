@@ -43,13 +43,36 @@ internal sealed class SessionTab
     /// <summary>A hash of the file's bytes the edits were made against; missing in older sessions.</summary>
     public byte[]? Hash { get; set; }
 
+    /// <summary>A saved file that was missing at a start while its folder and drive did not answer, carried on since and named
+    /// then; written only when set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Unreached { get; set; }
+
     public bool IsDirty => Text is not null;
 }
 
 /// <summary>Every tab of one window, in order, and which one was active.</summary>
 internal sealed class SessionSnapshot : IJsonOnDeserialized
 {
+    /// <summary>The form of the session file this Jester writes and reads; one without a number is of the first.</summary>
+    public const int CurrentFormat = 1;
+
+    /// <summary>The form of the session file, written first, so that it is read before the rest.</summary>
+    public int Format { get; set; } = CurrentFormat;
+
     public DateTime SavedUtc { get; set; }
+
+    /// <summary>The number of the write that made this file; of two files of one id the higher is the newer. 0 in an older session.</summary>
+    public long Sequence { get; set; }
+
+    /// <summary>The tabs this write left out, each with the id of its own file where it has one; null in an older session.</summary>
+    public List<LeftOutTab>? LeftOut { get; set; }
+
+    /// <summary>The ids of session files whose texts this session holds or that were answered for, that were still on the disk
+    /// when it was written: a start that reads this session whole, and the own files it names, does not take their tabs again.
+    /// Null in an older session.</summary>
+    public List<string>? Superseded { get; set; }
+
     public int ActiveTab { get; set; }
     public List<SessionTab> Tabs { get; set; } = new();
 
@@ -63,6 +86,8 @@ internal sealed class SessionSnapshot : IJsonOnDeserialized
             ActiveTab = Math.Clamp(ActiveTab - Tabs.Take(ActiveTab).Count(t => t is null), 0, Math.Max(0, kept - 1));
         }
         Tabs = Tabs?.Where(t => t is not null).ToList() ?? new();
+        LeftOut = LeftOut?.Where(l => l is not null).ToList();
+        Superseded = Superseded?.Where(id => id is not null).ToList();
     }
 }
 
@@ -107,6 +132,7 @@ internal static class SessionState
         int lead = kept.Count > 0 ? carried?.Count ?? 0 : 0;
         return new SessionSnapshot
         {
+            Format = SessionSnapshot.CurrentFormat,
             SavedUtc = savedUtc,
             ActiveTab = lead + Math.Clamp(active, 0, Math.Max(0, kept.Count - 1)),
             Tabs = [.. carried ?? [], .. kept],
@@ -231,4 +257,12 @@ internal static class SessionState
             return Encoding.GetEncoding(codePage);
         }
     }
+}
+
+/// <summary>A tab a session write left out: its file, null for an Untitled tab, and the id of the session file of its own
+/// that holds its last stored version, null when there is none.</summary>
+internal sealed class LeftOutTab
+{
+    public string? Path { get; set; }
+    public string? Own { get; set; }
 }

@@ -275,7 +275,7 @@ public class SessionKeepTests : IDisposable
             Assert.Equal(Filled.Done, MainWindow.ReloadInto(docs, tab, path, text, encoding, null, DiskStamp.Of(path), hash,
                 () => { var copy = new DocumentTab(); docs.Add(copy); return copy; }, ref loading, out _));
             // As the window does once the reload moved the unsaved text.
-            store.Moved(tab, docs[1]);
+            store.Moved(tab, docs[1], store.NextSequence());
 
             var write = store.Write(MainWindow.CaptureSession(docs, 0, DateTime.UtcNow, null, out keys), store.NextSequence(), keys);
 

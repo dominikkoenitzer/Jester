@@ -342,7 +342,7 @@ public partial class MainWindow
     private async void CheckFilesOnDisk()
     {
         // Also run for a dialog of Jester's own that just closed, so only when the window itself is up and active.
-        if (_askingAboutDisk || _lookingAtDisk || _sessionClosed || !IsActive)
+        if (!_startAsked || _askingAboutDisk || _lookingAtDisk || _sessionClosed || !IsActive)
             return;
 
         var tabs = _docs.Where(d => d.FilePath is not null && d.Disk is not null && !d.ChangedOnDisk).ToList();
@@ -662,7 +662,7 @@ public partial class MainWindow
             ref _isLoadingFile, out var failure);
         // The unsaved text is in the new tab now: what the session keeps of it goes with it.
         if (copy is not null && _docs.Contains(copy))
-            _session.Moved(tab, copy);
+            _session.Moved(tab, copy, _session.NextSequence());
         if (filled != Filled.Done)
         {
             MessageBox.Show(this, OpenFailure(path, failure!),
@@ -1091,6 +1091,9 @@ public partial class MainWindow
         };
     }
 
+    /// <summary>What a recent file that is no longer there says: the sentence opening it would give.</summary>
+    internal static string RecentFileGone(string path) => OpenFailure(path, new FileNotFoundException(null, path));
+
     internal static string SaveFailure(string path, Exception ex) =>
         WriteFailure(path, ex) ?? $"Could not save {DisplayName(path)}.";
 
@@ -1108,11 +1111,19 @@ public partial class MainWindow
             FolderDeniesNewFilesException => $"The folder of {name} does not allow new files, so save it in another place.",
             FolderNotMadeException => $"The folder for {name} could not be made again, so it is not saved.",
             DirectoryNotFoundException => $"The folder for {name} cannot be reached, so it is not saved.",
+            UnauthorizedAccessException when IsReadOnly(path) => $"{name} is read-only.",
             UnauthorizedAccessException => $"You do not have permission to save {name} there.",
             IOException io when IsInUse(io) => $"{name} is in use by another program.",
             IOException io when (io.HResult & 0xFFFF) is 39 or 112 => $"There is not enough disk space to save {name}.",
             _ => null,
         };
+    }
+
+    // Whether the file, for a link the one it leads to, is there and marked read-only.
+    private static bool IsReadOnly(string path)
+    {
+        try { return new FileInfo(FileIdentity.Target(path)) is { Exists: true, IsReadOnly: true }; }
+        catch { return false; }
     }
 
     // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
@@ -1124,16 +1135,19 @@ public partial class MainWindow
         return name.Length > 0 ? name : path;
     }
 
-    /// <summary>Returns true if it is safe to discard the given document. Its file is looked at first, so
-    /// that a file deleted meanwhile is one question together with saving it there again.</summary>
-    private bool ConfirmClose(DocumentTab tab)
+    /// <summary>Returns true if it is safe to discard the given document.</summary>
+    private bool ConfirmClose(DocumentTab tab) => AskClose(tab).Answer != CloseAnswer.Cancel;
+
+    /// <summary>Asks whether to save the given document, and how it was answered; a save that fails counts as a Cancel. Its file
+    /// is looked at first, so that a file deleted meanwhile is one question together with saving it there again.</summary>
+    private (CloseAnswer Answer, CloseAsk Ask) AskClose(DocumentTab tab)
     {
         var (_, look, now) = tab.FilePath is null
             ? (tab, DiskLook.Unknown, (DiskStamp?)null)
             : RecheckFiles([tab])[0];
         var ask = CloseQuestion(tab, look, now);
         if (ask == CloseAsk.Nothing)
-            return true;
+            return (CloseAnswer.Nothing, ask);
 
         Tabs.SelectedItem = tab;
         UpdateTitle();
@@ -1157,7 +1171,7 @@ public partial class MainWindow
             tab.PendingYes = null;
             UpdateTitle();
             ScheduleSessionSave();
-            return saved;
+            return (saved ? CloseAnswer.Yes : CloseAnswer.Cancel, ask);
         }
         if (result != MessageBoxResult.No && ask == CloseAsk.SaveOver)
         {
@@ -1165,7 +1179,7 @@ public partial class MainWindow
             tab.ChangedOnDisk = true;
             tab.FileGone = false;
         }
-        return result == MessageBoxResult.No;
+        return (result == MessageBoxResult.No ? CloseAnswer.No : CloseAnswer.Cancel, ask);
     }
 
     /// <summary>A yes to the close question, which the save then does not ask again: the version seen on
@@ -1286,8 +1300,7 @@ public partial class MainWindow
         }
         else
         {
-            MessageBox.Show(this, $"The file no longer exists:\n\n{path}",
-                AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, RecentFileGone(path), AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
             _recentFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
             RebuildRecentMenu();
             ScheduleSettingsSave();
@@ -1350,6 +1363,15 @@ internal enum CloseAsk
     SaveChanges,
     SaveAgain,
     SaveOver,
+}
+
+/// <summary>How the question closing asks about a tab was answered: none was asked, Yes and saved, No, or Cancel.</summary>
+internal enum CloseAnswer
+{
+    Nothing,
+    Yes,
+    No,
+    Cancel,
 }
 
 /// <summary>The file changed or went away on disk since the tab read or saved it, so a save asks first.</summary>

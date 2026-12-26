@@ -162,7 +162,9 @@ public class SessionStoreTests : IDisposable
         Assert.Empty(store.ClaimOrphans());
         Write(store, Session("x"));
 
-        Assert.True(File.Exists(bad));
+        // Kept out of the way of the next start, with its bytes as they were.
+        Assert.True(File.Exists(bad + ".unreadable"));
+        Assert.Equal("{ not json", File.ReadAllText(bad + ".unreadable"));
     }
 
     private void WriteSessionFile(string json)

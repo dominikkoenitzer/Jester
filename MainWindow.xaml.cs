@@ -68,6 +68,8 @@ public partial class MainWindow : ThemedWindow
         RestoreSession();
         // Now holds the tabs of every session taken over, so those files can go.
         SaveSession();
+        // What is changed after an answer at the end of the Windows session is kept and asked about like any text.
+        _answers.Lapsed += _session.Unanswered;
         _docs.CollectionChanged += (_, _) => ScheduleSessionSave();
         // After whatever made the window active has finished, so never in the middle of a save or a close.
         Activated += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, CheckFilesOnDisk);
@@ -275,15 +277,15 @@ public partial class MainWindow : ThemedWindow
 
         // The stored session has every tab, unsaved ones included. Until one was ever
         // written, the saved files listed in settings.json are the session.
-        int active = _session.HadSessions ? RestoreStoredTabs() : RestoreSavedFiles();
+        var claimed = _session.HadSessions ? _session.ClaimOrphans() : [];
+        int active = OpensSavedFiles(_session.HadSessions, claimed.Count, _session.Unread.Count, _session.Running) ? RestoreSavedFiles() : RestoreStoredTabs(claimed);
 
         var openFiles = _docs.Where(d => d.FilePath is not null).Select(d => d.FilePath!).ToList();
         foreach (string path in StartupFiles(openFiles, commandLineFiles).Skip(openFiles.Count))
             if (TabsOnFile(_docs, path).Count == 0)
                 OpenStartupFile(path, fromSession: false);
-        // A file that does not look like text gets the question a file opened later gets, once the window is up.
-        if (_askAtStart.Count > 0)
-            Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, AskAboutStartupFiles);
+        // The questions of the start come once the window is up, one after the other.
+        Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, StartupQuestions);
 
         if (_docs.Count == 0)
             CreateEmptyTab(select: false);
@@ -296,21 +298,43 @@ public partial class MainWindow : ThemedWindow
         Tabs.SelectedIndex = requested is not null ? _docs.IndexOf(requested) : active;
     }
 
+    /// <summary>The questions and the one box of the start, in turn: edits whose file changed on disk, the files that do not look
+    /// like text, then what could not be opened, so that no box comes on top of another.</summary>
+    private void StartupQuestions()
+    {
+        if (_changedAtStart is { } changed)
+            MessageBox.Show(this, changed, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        // A file that does not look like text gets the question a file opened later gets.
+        if (_askAtStart.Count > 0)
+            AskAboutStartupFiles();
+        if (StartupMessage(_startFailures, _unreachedNamed, _session.Unread, _carried) is { } failed)
+            MessageBox.Show(this, failed, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        // Files changed on disk meanwhile are asked about only now, so that no question comes on top of these.
+        _startAsked = true;
+        CheckFilesOnDisk();
+    }
+
+    private bool _startAsked;
+
     /// <summary>Opens the saved files of the last session; returns the tab to select.</summary>
     private int RestoreSavedFiles()
     {
         foreach (string path in StartupFiles(_settings.OpenFiles, Array.Empty<string>()))
-            OpenStartupFile(path);
+            if (OpenStartupFile(path) is null)
+                CarryIfUnreached(new SessionTab { Path = path });
         return RestoredActiveTab(_docs.Select(d => d.FilePath).ToList(), _settings.OpenFiles, _settings.ActiveTab);
     }
 
-    /// <summary>Opens a file in a new tab, or skips it if it has gone or cannot be read. Without
+    /// <summary>Opens a file in a new tab, or skips it if it has gone or cannot be read, which the start then names. Without
     /// an encoding, the file's own is detected. A file named on the command line that does not look
     /// like text waits for the question until the window is up.</summary>
     private DocumentTab? OpenStartupFile(string path, Encoding? kept = null, bool fromSession = true)
     {
         if (!File.Exists(path))
+        {
+            _startFailures.Add((path, new FileNotFoundException(null, path)));
             return null;
+        }
         try
         {
             var stamp = DiskStamp.Of(path);
@@ -324,12 +348,16 @@ public partial class MainWindow : ThemedWindow
                 return null;
             }
             // A tab whose text cannot be put in goes again.
-            return OpenInto(_docs, reuseBlank: false, text, Path.GetFullPath(path), encoding, stamp, hash, () => CreateEmptyTab(select: false),
-                ref _isLoadingFile, out _);
+            var tab = OpenInto(_docs, reuseBlank: false, text, Path.GetFullPath(path), encoding, stamp, hash, () => CreateEmptyTab(select: false),
+                ref _isLoadingFile, out var failure);
+            if (tab is null)
+                _startFailures.Add((path, failure!));
+            return tab;
         }
-        catch
+        catch (Exception ex)
         {
-            // Skip files that vanished or became unreadable since last session.
+            // Files that vanished or became unreadable since last session are skipped, and named.
+            _startFailures.Add((path, ex));
             return null;
         }
     }
@@ -493,19 +521,14 @@ public partial class MainWindow : ThemedWindow
         return ConfirmNotKept(SaveSession());
     }
 
-    /// <summary>Asks about each tab the session does not keep. Only once every one is answered, so that the window
-    /// closes, do their own session files count as answered for.</summary>
+    /// <summary>Asks about each tab the session does not keep. Only once every one is answered do their own session files count as
+    /// answered for, and once a question was asked the session is written once more.</summary>
     private bool ConfirmNotKept(SessionWrite write)
     {
-        var answered = new List<DocumentTab>();
-        foreach (var tab in CloseAsks(_docs.ToList(), write))
-        {
-            if (!ConfirmClose(tab))
-                return false;
-            answered.Add(tab);
-        }
-        _session.Answered(answered);
-        return true;
+        bool closing = ConfirmNotKept(_session, _docs.ToList(), Tabs.SelectedIndex, [.. _carried, .. _unreached], write, AskClose, _answers, out var again);
+        if (again is { } written)
+            TakeWrite(written.Sequence, written.Write);
+        return closing;
     }
 
     private void Window_Closing(object sender, CancelEventArgs e)

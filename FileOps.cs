@@ -28,6 +28,9 @@ internal class FileOps
 
     public virtual void CreateFolder(string path) => Directory.CreateDirectory(path);
 
+    /// <summary>Deletes the file; a file that is not there is no failure.</summary>
+    public virtual void Delete(string path) => File.Delete(path);
+
     /// <summary>Writes the text to a new file as UTF-8 without a byte-order mark.</summary>
     public void WriteText(string path, string text) =>
         WriteText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));

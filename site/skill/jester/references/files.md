@@ -46,7 +46,7 @@ Key names are case-sensitive and must match exactly. Unknown keys are ignored. A
 | `AutoIndent` | Format, Auto Indent: Enter repeats the leading spaces and tabs of the current line. |
 | `StatusBarVisible` | View, Status Bar. |
 | `RecentFiles` | Full paths for File, Open Recent, newest first, at most 10. |
-| `OpenFiles`, `ActiveTab` | The saved files open at the last close. Jester reads them only when the `sessions` folder is missing or holds no session file; otherwise the session files below decide which tabs open. |
+| `OpenFiles`, `ActiveTab` | The saved files open at the last close. Jester reads them only when the `sessions` folder is missing or holds no session file, neither a `<id>.json` nor a temp file of one, and when it holds sessions of which none could be read while no other Jester window runs; otherwise the session files below decide which tabs open. |
 
 To reset every preference, close Jester and delete `settings.json`.
 
@@ -56,15 +56,20 @@ One session per Jester window, so several windows never overwrite each other:
 
 - `<id>.json`: the window's tabs, in order. A window also has one for each tab whose unsaved text was left out of its session, holding only that tab with the last version of its text that was kept.
 - `<id>.lock`: exists while the window of that `<id>.json` runs. Windows deletes it when the window closes, also after a crash.
-- `<id>.json.<random>.tmp`: present for a moment while a session is written.
+- `<id>.json.<random>.tmp`: present for a moment while a session is written. A crash or a power cut in that moment can leave it behind, whole or cut off; the next start takes it over as described below.
+- `<id>.json.unreadable`: a session file that could not be read, renamed with its bytes unchanged, so that the next start does not try it again.
 
-A window writes its session about 2 seconds after the last change, at the latest about 12 seconds after the first one while typing goes on, when it closes, and when Windows shuts down. Before those last two writes it looks for files deleted by another program, so a tab without edits whose file is gone, also together with its folder, keeps its text in the session while the drive or share it was on still answers. When a write fails, as on a full disk, the status bar says that unsaved tabs could not be kept, also when it is hidden, and the window tries again about every 10 seconds until a write succeeds. An unsaved text too large to keep is left out and the rest is written; the status bar names its tab, and closing the window asks about that tab alone. The last version of that text that was kept stays in a file of its own, written before the session without it, until a newer version is kept or the tab was answered for and the window closed. On start, a window takes over every session whose window is no longer running, opens their tabs (oldest session first), and deletes those files once its own session, and the file of any tab left out, is written. A stored tab whose text cannot be opened stays in the window's session as it was, so it is there at the next start, and a message names it. A saved file open in several sessions comes back once. When two sessions hold unsaved edits to the same file, the newest stays on the file and the older edits come back as Untitled tabs.
+A window writes its session about 2 seconds after the last change, at the latest about 12 seconds after the first one while typing goes on, when it closes, and when Windows shuts down. Before those last two writes it looks for files deleted by another program, so a tab without edits whose file is gone, also together with its folder, keeps its text in the session while the drive or share it was on still answers. When a write fails, as on a full disk, the status bar says that unsaved tabs could not be kept, also when it is hidden, and the window tries again about every 10 seconds until a write succeeds. An unsaved text too large to keep is left out and the rest is written; the status bar names its tab, and closing the window asks about that tab alone. The last version of that text that was kept stays in a file of its own, written before the session without it, until a newer version is kept or the tab was answered for and the window closed. On start, a window takes over every session whose window is no longer running, opens their tabs (oldest session first), and deletes those files once its own session, and the file of any tab left out, is written. Of a session and the temp files a cut-off write left beside it, the whole one with the highest `Sequence` is taken over, and the texts it left out come from the others, once each; all of them are deleted after the window's first write, never while another window holds that `<id>.lock`. A session file that cannot be read is renamed to `<id>.json.unreadable`, a temp file with nothing whole beside it as well; one with a higher `Format`, or one another program holds open, stays as it is. A session file that may go but cannot be deleted yet is named in `Superseded` and its tabs are not opened a second time. A stored tab whose text cannot be opened stays in the window's session as it was, so it is there at the next start. A saved file that is missing while neither its folder nor its drive or share answers stays in every session and opens again once the drive answers. Once the window is up, one message names every file that could not be opened, given at the start or from the last session, each session file that could not be read, and each text kept that way; a missing file whose drive does not answer is named the first time only. When closing asks about tabs and every question is answered, the session is written once more: a tab saved by a Yes comes back as a saved file, and one answered No comes back without its unsaved text. When that write fails too, the session files that hold only texts answered for are deleted, so a text turned down does not come back; one that also holds a text nobody answered for stays whole. A saved file open in several sessions comes back once. When two sessions hold unsaved edits to the same file, the newest stays on the file and the older edits come back as Untitled tabs.
 
 Each `<id>.json` is compact JSON:
 
 ```json
 {
+  "Format": 1,
   "SavedUtc": "2026-10-10T12:00:00Z",
+  "Sequence": 42,
+  "LeftOut": [],
+  "Superseded": [],
   "ActiveTab": 0,
   "Tabs": [
     {
@@ -83,7 +88,11 @@ Each `<id>.json` is compact JSON:
 
 | Key | Meaning |
 | --- | --- |
+| `Format` | The form of the file; 1 when it is missing. A file with a higher number is from a newer Jester and is left as it is. |
 | `SavedUtc` | When the session was written; in the file of a tab left out, when the version it holds was written. |
+| `Sequence` | The number of the write that made the file; of a session and its temp files the higher one is the newer, also when the clock was set back. Older sessions do not have it. |
+| `LeftOut` | The tabs this write left out, each with its `Path` (`null` for an Untitled tab) and `Own`, the `<id>` of the file of its own that holds its last kept version, or `null`. Older sessions do not have it. |
+| `Superseded` | The `<id>`s of session files whose texts this session holds or that were answered for, but that could not be deleted yet; a start that reads this session whole does not open their tabs again. Older sessions do not have it. |
 | `ActiveTab` | Index into `Tabs` of the selected tab. |
 | `Path` | The tab's file, or `null` for an Untitled tab. |
 | `Text` | The unsaved text, or `null` for a saved file, which is read from disk on start. |
@@ -92,6 +101,7 @@ Each `<id>.json` is compact JSON:
 | `Disk` | Time stamp and size of the file when the unsaved edits began (for a symbolic link, of the file it leads to), used to flag a file that changed on disk since. |
 | `Hash` | A hash of the file's bytes when the unsaved edits began, so that a file whose time alone changed is not flagged; `null` for a saved file. Older sessions do not have it. |
 | `IsDirty` | Written for reference only; Jester derives it from `Text`. |
+| `Unreached` | Only on a saved file that was missing while its folder and drive did not answer: kept for a later start, and already named. |
 
 Empty Untitled tabs are not stored.
 
