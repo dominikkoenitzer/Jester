@@ -20,6 +20,17 @@ internal class FileOps
     public virtual void Move(string source, string target, bool overwrite) =>
         File.Move(source, target, overwrite);
 
+    /// <summary>How many names the file has, or null when that cannot be told.</summary>
+    public virtual uint? Names(string path) => FileIdentity.Names(path);
+
+    /// <summary>Whether the folder, or a drive or share, is there and answers.</summary>
+    public virtual bool FolderExists(string path) => Directory.Exists(path);
+
+    public virtual void CreateFolder(string path) => Directory.CreateDirectory(path);
+
+    /// <summary>Deletes the file; a file that is not there is no failure.</summary>
+    public virtual void Delete(string path) => File.Delete(path);
+
     /// <summary>Writes the text to a new file as UTF-8 without a byte-order mark.</summary>
     public void WriteText(string path, string text) =>
         WriteText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));

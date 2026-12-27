@@ -68,7 +68,11 @@ public partial class MainWindow : ThemedWindow
         RestoreSession();
         // Now holds the tabs of every session taken over, so those files can go.
         SaveSession();
+        // What is changed after an answer at the end of the Windows session is kept and asked about like any text.
+        _answers.Lapsed += _session.Unanswered;
         _docs.CollectionChanged += (_, _) => ScheduleSessionSave();
+        // After whatever made the window active has finished, so never in the middle of a save or a close.
+        Activated += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, CheckFilesOnDisk);
         Closed += (_, _) =>
         {
             _settingsTimer?.Stop();
@@ -273,55 +277,153 @@ public partial class MainWindow : ThemedWindow
 
         // The stored session has every tab, unsaved ones included. Until one was ever
         // written, the saved files listed in settings.json are the session.
-        int active = _session.HadSessions ? RestoreStoredTabs() : RestoreSavedFiles();
+        var claimed = _session.HadSessions ? _session.ClaimOrphans() : [];
+        int active = OpensSavedFiles(_session.HadSessions, claimed.Count, _session.Unread.Count, _session.Running) ? RestoreSavedFiles() : RestoreStoredTabs(claimed);
 
         var openFiles = _docs.Where(d => d.FilePath is not null).Select(d => d.FilePath!).ToList();
         foreach (string path in StartupFiles(openFiles, commandLineFiles).Skip(openFiles.Count))
-            OpenStartupFile(path);
+            if (TabsOnFile(_docs, path).Count == 0)
+                OpenStartupFile(path, fromSession: false);
+        // The questions of the start come once the window is up, one after the other.
+        Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, StartupQuestions);
 
         if (_docs.Count == 0)
             CreateEmptyTab(select: false);
 
         // A command-line file is what the user just asked for, so it gets the focus. Look
         // it up by path: it may have been in the session already, or failed to open.
-        string? requestedPath = null;
-        if (commandLineFiles.Count > 0)
-        {
-            try { requestedPath = Path.GetFullPath(commandLineFiles[^1]); }
-            catch { /* an invalid path was skipped above as well */ }
-        }
-        var requested = requestedPath is null ? null : _docs.FirstOrDefault(d =>
-            string.Equals(d.FilePath, requestedPath, StringComparison.OrdinalIgnoreCase));
+        string? requestedPath = RequestedFile(commandLineFiles, _askAtStart.Select(file => file.Path).ToList());
+        var requested = requestedPath is null ? null : TabsOnFile(_docs, requestedPath).FirstOrDefault();
 
         Tabs.SelectedIndex = requested is not null ? _docs.IndexOf(requested) : active;
     }
+
+    /// <summary>The questions and the one box of the start, in turn: edits whose file changed on disk, the files that do not look
+    /// like text, then what could not be opened, so that no box comes on top of another.</summary>
+    private void StartupQuestions()
+    {
+        try
+        {
+            if (_changedAtStart is { } changed)
+                MessageBox.Show(this, changed, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            // A file that does not look like text gets the question a file opened later gets.
+            if (_askAtStart.Count > 0)
+                AskAboutStartupFiles();
+            if (StartupMessage(_startFailures, _unreachedNamed, _session.Unread, _carried) is { } failed)
+                MessageBox.Show(this, failed, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            // Files changed on disk meanwhile are asked about only now, so that no question comes on top of these.
+            _startAsked = true;
+        }
+        CheckFilesOnDisk();
+    }
+
+    private bool _startAsked;
 
     /// <summary>Opens the saved files of the last session; returns the tab to select.</summary>
     private int RestoreSavedFiles()
     {
         foreach (string path in StartupFiles(_settings.OpenFiles, Array.Empty<string>()))
-            OpenStartupFile(path);
+            if (OpenStartupFile(path) is null)
+                CarryIfUnreached(new SessionTab { Path = path });
         return RestoredActiveTab(_docs.Select(d => d.FilePath).ToList(), _settings.OpenFiles, _settings.ActiveTab);
     }
 
-    /// <summary>Opens a file in a new tab, or skips it if it has gone or cannot be read. Without
-    /// an encoding, the file's own is detected.</summary>
-    private DocumentTab? OpenStartupFile(string path, Encoding? kept = null)
+    /// <summary>Opens a file in a new tab, or skips it if it has gone or cannot be read, which the start then names. Without
+    /// an encoding, the file's own is detected. A file named on the command line that does not look
+    /// like text waits for the question until the window is up.</summary>
+    private DocumentTab? OpenStartupFile(string path, Encoding? kept = null, bool fromSession = true)
     {
         if (!File.Exists(path))
+        {
+            _startFailures.Add((path, new FileNotFoundException(null, path)));
             return null;
+        }
         try
         {
-            var (text, encoding) = kept is null ? ReadFile(path) : ReadFile(path, kept);
-            var tab = CreateEmptyTab(select: false);
-            LoadInto(tab, text, Path.GetFullPath(path), encoding);
+            var stamp = DiskStamp.Of(path);
+            byte[] hash;
+            var (text, encoding) = kept is null ? ReadFile(path, out hash) : ReadKept(path, kept, out hash);
+            if (AskAtStart(text, fromSession))
+            {
+                // The same file named twice, say also by its short name, is asked about once.
+                if (!Waiting(_askAtStart.Select(file => file.Path), path))
+                    _askAtStart.Add((Path.GetFullPath(path), text, encoding, stamp, hash));
+                return null;
+            }
+            // A tab whose text cannot be put in goes again.
+            var tab = OpenInto(_docs, reuseBlank: false, text, Path.GetFullPath(path), encoding, stamp, hash, () => CreateEmptyTab(select: false),
+                ref _isLoadingFile, out var failure);
+            if (tab is null)
+                _startFailures.Add((path, failure!));
             return tab;
         }
-        catch
+        catch (Exception ex)
         {
-            // Skip files that vanished or became unreadable since last session.
+            // Files that vanished or became unreadable since last session are skipped, and named.
+            _startFailures.Add((path, ex));
             return null;
         }
+    }
+
+    // Files named on the command line that do not look like text, read and waiting for the question.
+    private readonly List<(string Path, string Text, Encoding Encoding, DiskStamp? Stamp, byte[] Hash)> _askAtStart = new();
+
+    /// <summary>Whether a file opened at the start waits for the question <see cref="OpenFile"/> asks: it does
+    /// not look like text. The files of the last session are not asked about again.</summary>
+    internal static bool AskAtStart(string text, bool fromSession) => !fromSession && LooksBinary(text);
+
+    /// <summary>Whether the file at the path is one of those waiting for the question, under any of its names.</summary>
+    internal static bool Waiting(IEnumerable<string> waiting, string path) =>
+        waiting.Any(file => FileIdentity.Of([file, path]) is var ids && FileIdentity.Same(file, ids[0], path, ids[1]));
+
+    /// <summary>The command-line file that gets the focus: the last one, or before it the last one not still
+    /// waiting for its question, so that a no leaves the tab that was active. Null for an invalid path.</summary>
+    internal static string? RequestedFile(IReadOnlyList<string> commandLine, IReadOnlyList<string> waiting)
+    {
+        for (int i = commandLine.Count - 1; i >= 0; i--)
+        {
+            string full;
+            try { full = Path.GetFullPath(commandLine[i]); }
+            catch { return null; } // an invalid path was skipped above as well
+            if (!Waiting(waiting, full))
+                return full;
+        }
+        return null;
+    }
+
+    /// <summary>Asks about each file named on the command line that does not look like text, and only then
+    /// opens its tab. With a no, the tab that was active stays active.</summary>
+    private void AskAboutStartupFiles()
+    {
+        foreach (var file in _askAtStart)
+        {
+            if (TabsOnFile(_docs, file.Path).Count > 0
+                || MessageBox.Show(this, $"{DisplayName(file.Path)} does not look like a text file.\n\nOpen it anyway?",
+                    AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                continue;
+            var target = OpenInto(_docs, reuseBlank: true, file.Text, file.Path, file.Encoding, file.Stamp, file.Hash,
+                () => CreateEmptyTab(select: false), ref _isLoadingFile, out var failure);
+            // One that cannot be put in a tab is said, and the files after it are still asked about.
+            if (target is null)
+            {
+                MessageBox.Show(this, OpenFailure(file.Path, failure!), AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                continue;
+            }
+            AfterFill(target);
+            Tabs.SelectedItem = target;
+        }
+        _askAtStart.Clear();
+    }
+
+    /// <summary>Reads a file of the last session in the encoding it kept. One the file does not fit gives
+    /// way to the detected one, which keeps every byte.</summary>
+    internal static (string Text, Encoding Encoding) ReadKept(string path, Encoding kept, out byte[] hash)
+    {
+        try { return ReadFile(path, kept, out hash); }
+        catch (DecoderFallbackException) { return ReadFile(path, out hash); }
     }
 
     /// <summary>The tab to select for the saved active tab, an index into the session's
@@ -418,15 +520,21 @@ public partial class MainWindow : ThemedWindow
 
     /// <summary>Invoked during OS session end: returns false when the user cancels
     /// (or a save fails), signalling that the shutdown should be blocked. Once the
-    /// session is written every unsaved tab is kept, so there is nothing to ask.</summary>
-    public bool PromptToSaveBeforeShutdown() => SaveSession() || ConfirmCloseAll();
-
-    private bool ConfirmCloseAll()
+    /// session is written every unsaved tab it holds is kept, so only those left out are asked about.</summary>
+    public bool PromptToSaveBeforeShutdown()
     {
-        foreach (var tab in _docs.ToList())
-            if (!ConfirmClose(tab))
-                return false;
-        return true;
+        RecheckBeforeSessionEnds(_docs);
+        return ConfirmNotKept(SaveSession());
+    }
+
+    /// <summary>Asks about each tab the session does not keep. Only once every one is answered do their own session files count as
+    /// answered for, and once a question was asked the session is written once more.</summary>
+    private bool ConfirmNotKept(SessionWrite write)
+    {
+        bool closing = ConfirmNotKept(_session, _docs.ToList(), Tabs.SelectedIndex, [.. _carried, .. _unreached], write, AskClose, _answers, out var again);
+        if (again is { } written)
+            TakeWrite(written.Sequence, written.Write);
+        return closing;
     }
 
     private void Window_Closing(object sender, CancelEventArgs e)
@@ -434,7 +542,8 @@ public partial class MainWindow : ThemedWindow
         // Unsaved and Untitled tabs come back next start with their text, as in any modern
         // editor, so closing does not ask about them. Only when the session cannot be
         // written would closing lose them, and then the user decides as before.
-        if (!SaveSession() && !ConfirmCloseAll())
+        RecheckBeforeSessionEnds(_docs);
+        if (!ConfirmNotKept(SaveSession()))
         {
             e.Cancel = true;
             return;

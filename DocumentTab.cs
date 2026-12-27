@@ -48,6 +48,9 @@ internal sealed class DocumentTab : INotifyPropertyChanged
     /// <summary>The file on disk as it was last read or saved, to tell whether it changed since.</summary>
     public DiskStamp? Disk { get; set; }
 
+    /// <summary>A hash of the bytes last read or saved, to tell a change of the content from one of the time alone.</summary>
+    public byte[]? Hash { get; set; }
+
     public bool IsDirty
     {
         get => _isDirty;
@@ -62,8 +65,8 @@ internal sealed class DocumentTab : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Unsaved edits restored from the last session while the file on disk has changed
-    /// since they began. Saving replaces that newer version, so the tab says so until then.
+    /// Unsaved text that another version of the file on disk, or its deletion, has overtaken: restored from
+    /// the last session, or kept when a reload or a save over it was turned down. Saving asks first, so the tab says so until then.
     /// </summary>
     public bool ChangedOnDisk
     {
@@ -79,6 +82,15 @@ internal sealed class DocumentTab : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Unsaved only because its file went missing: the text is still what was last read or saved.</summary>
+    public bool FileGone { get; set; }
+
+    /// <summary>The encoding was chosen through Reopen with Encoding, so a reload tries it first.</summary>
+    public bool EncodingChosen { get; set; }
+
+    /// <summary>A yes to saving over another version whose save is still under way.</summary>
+    public SaveYes? PendingYes { get; set; }
+
     /// <summary>File name (or the assigned "Untitled" name) with no dirty marker.</summary>
     public string Name => FilePath is null ? UntitledName : Path.GetFileName(FilePath);
 
@@ -91,7 +103,7 @@ internal sealed class DocumentTab : INotifyPropertyChanged
 
     /// <summary>Hover tooltip: the full path, or the placeholder name for new buffers.</summary>
     public string ToolTip => (FilePath ?? UntitledName) +
-        (ChangedOnDisk ? "\nChanged on disk since these unsaved edits. Saving replaces that version." : "");
+        (ChangedOnDisk ? "\nChanged on disk since these unsaved edits. Saving asks first." : "");
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

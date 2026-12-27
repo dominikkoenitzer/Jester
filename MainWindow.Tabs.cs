@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -34,20 +35,119 @@ public partial class MainWindow
         return tab;
     }
 
-    private void LoadInto(DocumentTab tab, string text, string? path, Encoding encoding)
+    /// <summary>Puts the text in the tab. <paramref name="read"/> is the file's stamp from before it was
+    /// read, so a change made while it was read still counts as a change, and <paramref name="hash"/> that of the bytes read.
+    /// A text that cannot be put in, as when memory runs out on a big file, leaves the tab's text, file, encoding, stamp,
+    /// hash and marks as they were; when its old text cannot be put back, the tab never looks saved.</summary>
+    internal static Filled Fill(DocumentTab tab, string text, string? path, Encoding encoding, DiskStamp? read, byte[]? hash,
+        ref bool loading, out Exception? failure)
     {
-        _isLoadingFile = true;
-        // Also puts the caret at the start and begins a new undo history.
-        tab.Editor.Text = text;
-        tab.View.Lines.Chosen = null; // A choice made in the empty tab is not the file's.
-        tab.Editor.ScrollToHome();
-        _isLoadingFile = false;
+        failure = null;
+        string? old = null;
+        int caret = tab.Editor.CaretOffset;
+        loading = true;
+        try
+        {
+            old = tab.Editor.Text;
+            // Also puts the caret at the start and begins a new undo history.
+            tab.Editor.Text = text;
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+            if (old is null || PutBack(tab, old, caret))
+                return Filled.OldKept;
+            NeverSaved(tab);
+            return Filled.OldLost;
+        }
+        finally
+        {
+            loading = false;
+        }
 
         tab.FilePath = path;
         tab.Encoding = encoding;
-        tab.Disk = path is null ? null : DiskStamp.Of(path);
+        tab.Disk = path is null ? null : read ?? DiskStamp.Of(path);
+        tab.Hash = path is null ? null : hash;
         tab.ChangedOnDisk = false;
+        tab.FileGone = false;
+        tab.EncodingChosen = false;
         tab.IsDirty = false;
+        return Filled.Done;
+    }
+
+    // Whether the tab holds its old text again, put back when the failed fill changed it.
+    private static bool PutBack(DocumentTab tab, string old, int caret)
+    {
+        if (Holds(tab, old))
+            return true;
+        try
+        {
+            tab.Editor.Text = old;
+            tab.Editor.CaretOffset = Math.Min(caret, old.Length);
+        }
+        catch
+        {
+            // Whether it is back all the same is seen below.
+        }
+        return Holds(tab, old);
+    }
+
+    // Whether the editor holds the text, compared a piece at a time, so that no second copy of a big text is needed.
+    private static bool Holds(DocumentTab tab, string text)
+    {
+        const int Piece = 1 << 16;
+        try
+        {
+            var document = tab.Editor.Document;
+            if (document.TextLength != text.Length)
+                return false;
+            for (int at = 0; at < text.Length; at += Piece)
+            {
+                int length = Math.Min(Piece, text.Length - at);
+                if (!text.AsSpan(at, length).SequenceEqual(document.GetText(at, length)))
+                    return false;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>A tab whose old text could not be put back: unsaved, and on a file marked changed on disk without a stamp
+    /// or hash, which the session keeps too, so that a save asks first, also after the next start.</summary>
+    internal static void NeverSaved(DocumentTab tab)
+    {
+        tab.IsDirty = true;
+        tab.FileGone = false;
+        if (tab.FilePath is null)
+            return;
+        tab.ChangedOnDisk = true;
+        tab.Disk = null;
+        tab.Hash = null;
+    }
+
+    // What the editor needs once a file is in the tab.
+    private static void AfterFill(DocumentTab tab)
+    {
+        tab.View.Lines.Chosen = null; // A choice made in the empty tab is not the file's.
+        tab.Editor.ScrollToHome();
+    }
+
+    /// <summary>Puts a file in a tab: the lone blank tab when <paramref name="reuseBlank"/> allows it, else a new one from
+    /// <paramref name="create"/>. Null when it could not be put in: a new tab goes again, a blank one stays blank and without a file.</summary>
+    internal static DocumentTab? OpenInto(ObservableCollection<DocumentTab> docs, bool reuseBlank, string text, string path, Encoding encoding,
+        DiskStamp? stamp, byte[] hash, Func<DocumentTab> create, ref bool loading, out Exception? failure)
+    {
+        bool reuse = reuseBlank && docs.Count == 1 && IsPristineEmpty(docs[0]);
+        var target = reuse ? docs[0] : create();
+        if (Fill(target, text, path, encoding, stamp, hash, ref loading, out failure) == Filled.Done)
+            return target;
+        if (!reuse)
+            docs.Remove(target);
+        return null;
     }
 
     private void NewFile()
@@ -72,6 +172,8 @@ public partial class MainWindow
 
         if (!ConfirmClose(tab))
             return;
+        // Its own session file, if it was left out of the session, goes once the window closes.
+        _session.Answered([tab]);
 
         int index = _docs.IndexOf(tab);
         if (ReferenceEquals(_lastActive, tab))
@@ -132,4 +234,12 @@ public partial class MainWindow
                 return match;
         return null;
     }
+}
+
+/// <summary>How putting a text in a tab went: done, or not done with the tab's old text kept, or not done and its old text lost.</summary>
+internal enum Filled
+{
+    Done,
+    OldKept,
+    OldLost,
 }

@@ -94,6 +94,11 @@
                 Background="{DynamicResource WindowBackgroundBrush}"
                 BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1,0,0">
             <Grid Margin="16,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <Grid.Resources>
                     <Style TargetType="TextBlock">
                         <Setter Property="Foreground" Value="{DynamicResource StatusTextBrush}" />
@@ -101,8 +106,10 @@
                         <Setter Property="VerticalAlignment" Value="Center" />
                     </Style>
                 </Grid.Resources>
-                <TextBlock x:Name="DocInfo" HorizontalAlignment="Left" Text="0 chars · 1 lines" />
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock x:Name="DocInfo" HorizontalAlignment="Left" Text="0 chars · 1 line" />
+                <TextBlock x:Name="SessionInfo" Grid.Column="1" Margin="24,0" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
                     <TextBlock x:Name="PositionInfo" Text="Ln 1, Col 1" Margin="0,0,24,0" />
                     <TextBlock x:Name="ZoomInfo" Text="100%" Margin="0,0,24,0" />
                     <TextBlock x:Name="LineEndingInfo" Text="Windows (CRLF)" Margin="0,0,24,0" />
@@ -123,7 +130,7 @@
                     <Button HorizontalAlignment="Right" Margin="0,0,10,0" Width="26" Height="24"
                             Style="{StaticResource TabCloseButton}" FontSize="9" Content="&#xE8BB;"
                             Foreground="{DynamicResource ChromeTextBrush}" ToolTip="Close"
-                            Click="CloseFindResults_Click" />
+                            AutomationProperties.Name="Close" Click="CloseFindResults_Click" />
                 </Grid>
                 <ListBox x:Name="FindResultsList" BorderThickness="0" Background="Transparent" Padding="8,0,8,6"
                          ScrollViewer.HorizontalScrollBarVisibility="Auto"
@@ -158,7 +165,7 @@
                                 <Button x:Name="CloseButton" Content="&#xE8BB;" FontSize="9" Visibility="Hidden"
                                         Style="{StaticResource TabCloseButton}"
                                         Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"
-                                        Click="CloseTabButton_Click" ToolTip="Close tab" />
+                                        Click="CloseTabButton_Click" ToolTip="Close tab" AutomationProperties.Name="Close tab" />
                             </Grid>
                         </StackPanel>
                         <DataTemplate.Triggers>

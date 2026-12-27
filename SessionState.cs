@@ -7,12 +7,13 @@ namespace Jester;
 /// <summary>When and how big a file was on disk, to tell later whether it changed.</summary>
 internal sealed record DiskStamp(long LastWriteUtcTicks, long Length)
 {
-    /// <summary>The file's stamp now, or null when it is missing or unreadable.</summary>
+    /// <summary>The file's stamp now, or null when it is missing or unreadable. A symbolic link gives
+    /// the stamp of the file it leads to, so that a change of that file is seen.</summary>
     public static DiskStamp? Of(string path)
     {
         try
         {
-            var info = new FileInfo(path);
+            var info = new FileInfo(FileIdentity.Target(path));
             return info.Exists ? new DiskStamp(info.LastWriteTimeUtc.Ticks, info.Length) : null;
         }
         catch
@@ -39,13 +40,39 @@ internal sealed class SessionTab
     public bool Bom { get; set; }
     public DiskStamp? Disk { get; set; }
 
+    /// <summary>A hash of the file's bytes the edits were made against; missing in older sessions.</summary>
+    public byte[]? Hash { get; set; }
+
+    /// <summary>A saved file that was missing at a start while its folder and drive did not answer, carried on since and named
+    /// then; written only when set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Unreached { get; set; }
+
     public bool IsDirty => Text is not null;
 }
 
 /// <summary>Every tab of one window, in order, and which one was active.</summary>
 internal sealed class SessionSnapshot : IJsonOnDeserialized
 {
+    /// <summary>The form of the session file this Jester writes and reads; one without a number is of the first.</summary>
+    public const int CurrentFormat = 1;
+
+    /// <summary>The form of the session file, written first, so that it is read before the rest.</summary>
+    public int Format { get; set; } = CurrentFormat;
+
     public DateTime SavedUtc { get; set; }
+
+    /// <summary>The number of the write that made this file; of two files of one id the higher is the newer. 0 in an older session.</summary>
+    public long Sequence { get; set; }
+
+    /// <summary>The tabs this write left out, each with the id of its own file where it has one; null in an older session.</summary>
+    public List<LeftOutTab>? LeftOut { get; set; }
+
+    /// <summary>The ids of session files whose texts this session holds or that were answered for, that were still on the disk
+    /// when it was written: a start that reads this session whole, and the own files it names, does not take their tabs again.
+    /// Null in an older session.</summary>
+    public List<string>? Superseded { get; set; }
+
     public int ActiveTab { get; set; }
     public List<SessionTab> Tabs { get; set; } = new();
 
@@ -59,6 +86,8 @@ internal sealed class SessionSnapshot : IJsonOnDeserialized
             ActiveTab = Math.Clamp(ActiveTab - Tabs.Take(ActiveTab).Count(t => t is null), 0, Math.Max(0, kept - 1));
         }
         Tabs = Tabs?.Where(t => t is not null).ToList() ?? new();
+        LeftOut = LeftOut?.Where(l => l is not null).ToList();
+        Superseded = Superseded?.Where(id => id is not null).ToList();
     }
 }
 
@@ -66,7 +95,8 @@ internal sealed class SessionSnapshot : IJsonOnDeserialized
 internal static class SessionState
 {
     /// <summary>What to keep of a tab, or null for a blank Untitled tab that holds nothing.</summary>
-    public static SessionTab? Capture(string? path, string text, bool isDirty, int caret, Encoding encoding, DiskStamp? disk)
+    public static SessionTab? Capture(string? path, string text, bool isDirty, int caret, Encoding encoding, DiskStamp? disk,
+        byte[]? hash = null)
     {
         if (path is null && text.Length == 0)
             return null;
@@ -81,11 +111,14 @@ internal static class SessionState
             CodePage = codePage,
             Bom = bom,
             Disk = path is null ? null : disk,
+            Hash = path is not null && keepText ? hash : null,
         };
     }
 
-    /// <summary>A snapshot of the given tabs; the active index counts only the tabs kept.</summary>
-    public static SessionSnapshot Snapshot(IReadOnlyList<SessionTab?> tabs, int selectedIndex, DateTime savedUtc)
+    /// <summary>A snapshot of the given tabs; the active index counts only the tabs kept. Carried stored tabs stand first, so
+    /// that Merge gives a file's name to the edits typed since, and are not the active tab while the window has one.</summary>
+    public static SessionSnapshot Snapshot(IReadOnlyList<SessionTab?> tabs, int selectedIndex, DateTime savedUtc,
+        IReadOnlyList<SessionTab>? carried = null)
     {
         var kept = new List<SessionTab>();
         int active = 0;
@@ -96,11 +129,13 @@ internal static class SessionState
             if (tabs[i] is { } tab)
                 kept.Add(tab);
         }
+        int lead = kept.Count > 0 ? carried?.Count ?? 0 : 0;
         return new SessionSnapshot
         {
+            Format = SessionSnapshot.CurrentFormat,
             SavedUtc = savedUtc,
-            ActiveTab = Math.Clamp(active, 0, Math.Max(0, kept.Count - 1)),
-            Tabs = kept,
+            ActiveTab = lead + Math.Clamp(active, 0, Math.Max(0, kept.Count - 1)),
+            Tabs = [.. carried ?? [], .. kept],
         };
     }
 
@@ -222,4 +257,12 @@ internal static class SessionState
             return Encoding.GetEncoding(codePage);
         }
     }
+}
+
+/// <summary>A tab a session write left out: its file, null for an Untitled tab, and the id of the session file of its own
+/// that holds its last stored version, null when there is none.</summary>
+internal sealed class LeftOutTab
+{
+    public string? Path { get; set; }
+    public string? Own { get; set; }
 }

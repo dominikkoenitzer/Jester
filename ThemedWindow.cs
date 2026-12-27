@@ -100,11 +100,9 @@ public class ThemedWindow : Window
 
     private static IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // Not handled, so WPF's own hook still applies MinWidth and MinHeight to the track size.
         if (msg == WM_GETMINMAXINFO)
-        {
             ConstrainMaximizeToWorkArea(hwnd, lParam);
-            handled = true;
-        }
         return IntPtr.Zero;
     }
 

@@ -13,4 +13,7 @@ public sealed class FindResult
 
     /// <summary>Trimmed text of the matching line, shown beside the location.</summary>
     public required string Preview { get; init; }
+
+    // What a screen reader says for a row of the results list, which shows no text of its own.
+    public override string ToString() => $"{Location} {Preview}";
 }
