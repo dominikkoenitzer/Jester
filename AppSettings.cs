@@ -69,7 +69,7 @@ internal sealed class AppSettings
     {
         try
         {
-            if (File.Exists(path))
+            if (!FileIdentity.IsMissing(path))
             {
                 string json;
                 try
@@ -210,12 +210,16 @@ internal sealed class AppSettings
         return merged.ToJsonString(writing);
     }
 
-    // The settings file as it stands now, or none when it is missing or not readable as an object.
+    // The settings file as it stands now, or none when it is missing or no object. One that is there but cannot be opened
+    // throws, so that the save stops and leaves it as it is.
     private static JsonObject? OnDisk(string path)
     {
+        if (FileIdentity.IsMissing(path))
+            return null;
+        string json = File.ReadAllText(path);
         try
         {
-            var fields = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject : null;
+            var fields = JsonNode.Parse(json) as JsonObject;
             // The fields are only read when first asked for, and one named twice throws then.
             _ = fields?.Count;
             return fields;

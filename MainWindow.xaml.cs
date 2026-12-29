@@ -339,7 +339,7 @@ public partial class MainWindow : ThemedWindow
     {
         if (!File.Exists(path))
         {
-            _startFailures.Add((path, new FileNotFoundException(null, path)));
+            _startFailures.Add((path, FileIdentity.IsMissing(path) ? new FileNotFoundException(null, path) : new IOException()));
             return null;
         }
         try

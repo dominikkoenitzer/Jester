@@ -242,8 +242,14 @@ internal static class FileIdentity
         return Path.GetFullPath(plain) == plain ? plain : final;
     }
 
-    /// <summary>Whether no file is at the path, as far as the system tells; a folder there is no file.</summary>
-    public static bool IsMissing(string path) => !File.Exists(path);
+    /// <summary>Whether no file is at the path; a folder there is no file. One that is there but may not be looked at is
+    /// not missing, which <see cref="File.Exists(string)"/> would say of it.</summary>
+    public static bool IsMissing(string path)
+    {
+        try { return File.GetAttributes(path).HasFlag(FileAttributes.Directory); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return true; }
+        catch { return false; }
+    }
 
     /// <summary>How many names the file has, or null when that cannot be told.</summary>
     public static uint? Names(string path)

@@ -484,11 +484,15 @@ public partial class MainWindow
     private static string? UneditedText(DocumentTab tab) => !tab.IsDirty || tab.FileGone ? tab.Editor.Text : null;
 
     // What a missing file means, by its folder and the drive or share it is really on. For a link, the file it leads to.
+    // One that is there but may not be looked at tells nothing.
     private static DiskLook MissingLook(string path, FileOps files)
     {
         try
         {
-            string real = FileIdentity.RealFolder(Path.GetDirectoryName(FileIdentity.Target(path))!);
+            string target = FileIdentity.Target(path);
+            if (!File.Exists(target) && !FileIdentity.IsMissing(target))
+                return DiskLook.Unknown;
+            string real = FileIdentity.RealFolder(Path.GetDirectoryName(target)!);
             bool folder = files.FolderExists(real);
             return MissingLook(folder, folder || files.FolderExists(Path.GetPathRoot(real)!));
         }
@@ -1295,7 +1299,8 @@ public partial class MainWindow
         if (sender is not MenuItem { Tag: string path })
             return;
 
-        if (File.Exists(path))
+        // One that is there but cannot be opened stays in the list, and opening it says why.
+        if (!FileIdentity.IsMissing(path))
         {
             OpenFile(path);
         }
