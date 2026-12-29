@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
 using System.Windows;
@@ -207,7 +208,7 @@ public partial class MainWindow
             if (run != _findInFilesRun)
                 return;
 
-            FindResultsList.ItemsSource = results;
+            FindResultsList.ItemsSource = new ObservableCollection<FindResult>(results);
             int files = results.Select(r => r.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             FindResultsHeader.Text = results.Count == 0
                 ? $"No matches for \"{search}\""
@@ -419,6 +420,46 @@ public partial class MainWindow
     /// </summary>
     internal static void BindFindResults(UIElement panel, ListBox list, Action<string> copy)
     {
+        void Bind(ICommand command, Action<FindResult> run) => panel.CommandBindings.Add(new CommandBinding(command,
+            (_, e) =>
+            {
+                e.Handled = true;
+                if (list.SelectedItem is FindResult result)
+                    run(result);
+            },
+            // Handled when there is no row too, or the question would go on to the window, which says yes.
+            (_, e) =>
+            {
+                e.Handled = true;
+                e.CanExecute = list.SelectedItem is FindResult;
+            }));
+
+        Bind(ApplicationCommands.Copy, result => copy(result.ToString()));
+        Bind(ApplicationCommands.Delete, _ => RemoveSelectedResult(list));
+    }
+
+    // Only the row goes, never the file. The next row is selected, so the key can be pressed again.
+    private static void RemoveSelectedResult(ListBox list)
+    {
+        int at = list.SelectedIndex;
+        if (at < 0 || list.ItemsSource is not ObservableCollection<FindResult> rows)
+            return;
+
+        // The row leaves with the focus it holds, and the next key would go to the window. The list keeps it instead.
+        if (list.IsKeyboardFocusWithin)
+            list.Focus();
+        rows.RemoveAt(at);
+        if (rows.Count == 0)
+            return;
+
+        list.SelectedIndex = Math.Min(at, rows.Count - 1);
+        list.ScrollIntoView(list.SelectedItem);
+        // As after a search, focus on the row itself lets the arrows move from there.
+        list.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (list.IsKeyboardFocusWithin && list.ItemContainerGenerator.ContainerFromIndex(list.SelectedIndex) is ListBoxItem item)
+                item.Focus();
+        });
     }
 
     // ------------------------------------------------------------------- Go To
