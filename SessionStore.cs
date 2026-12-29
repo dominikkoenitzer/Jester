@@ -13,7 +13,8 @@ namespace Jester;
 /// crashed), and deletes those files once its own session, which now holds their tabs,
 /// is safely written. A tab whose unsaved text cannot be written is left out, and its last
 /// stored version stays in a session file of its own until a newer one is stored or the
-/// owner has answered for it.
+/// owner has answered for it. A file named order holds the count that puts the sessions of
+/// all windows in the order they were written.
 /// </summary>
 internal sealed class SessionStore : IDisposable
 {

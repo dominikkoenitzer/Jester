@@ -106,6 +106,7 @@ public class NoActionTimeTests : IDisposable
 
         Assert.Equal(["old, first", "old, second", "new"], merged.Tabs.Select(t => t.Text));
         Assert.Equal(path, merged.Tabs[2].Path);
+        Assert.Equal(2, merged.ActiveTab);
     }
 
     [Fact]
