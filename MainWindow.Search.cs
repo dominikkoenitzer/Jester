@@ -415,8 +415,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Gives the results panel its own Copy and Delete, which take the selected row, and a Cut and Paste that do
-    /// nothing. Without them the window's would run, on the text of the open tab.
+    /// Gives the results panel its own Copy and Delete, which take the selected row; the other editing commands do
+    /// nothing there. Without this the window's would run, on the text of the open tab.
     /// </summary>
     internal static void BindFindResults(UIElement panel, ListBox list, Action<string> copy)
     {
@@ -437,7 +437,8 @@ public partial class MainWindow
         Bind(ApplicationCommands.Copy, result => copy(result.ToString()));
         Bind(ApplicationCommands.Delete, _ => RemoveSelectedResult(list));
 
-        foreach (var command in new[] { ApplicationCommands.Cut, ApplicationCommands.Paste })
+        foreach (var command in new[] { ApplicationCommands.Cut, ApplicationCommands.Paste, ApplicationCommands.Undo,
+                     ApplicationCommands.Redo, ApplicationCommands.SelectAll })
             panel.CommandBindings.Add(new CommandBinding(command, (_, e) => e.Handled = true, (_, e) =>
             {
                 e.Handled = true;

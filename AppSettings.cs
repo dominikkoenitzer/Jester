@@ -214,9 +214,8 @@ internal sealed class AppSettings
     // throws, so that the save stops and leaves it as it is.
     private static JsonObject? OnDisk(string path)
     {
-        if (FileIdentity.IsMissing(path))
+        if (FileIdentity.IsMissing(path) || ReadPatiently(path) is not { } json)
             return null;
-        string json = File.ReadAllText(path);
         try
         {
             var fields = JsonNode.Parse(json) as JsonObject;
@@ -225,6 +224,18 @@ internal sealed class AppSettings
             return fields;
         }
         catch { return null; }
+    }
+
+    // Another window or a scanner may hold the file for a moment, and the save as the window closes has no next one, so
+    // the read is tried again for about 300 ms before it throws. Null when the file went meanwhile.
+    private static string? ReadPatiently(string path)
+    {
+        for (int tries = 1; ; tries++)
+        {
+            try { return File.ReadAllText(path); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return null; }
+            catch (Exception ex) when (tries < 7 && ex is IOException or UnauthorizedAccessException) { Thread.Sleep(50); }
+        }
     }
 
     // This window's list first, then what only the other one added. A file this window knew stays out once
