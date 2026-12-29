@@ -58,6 +58,7 @@ public partial class MainWindow : ThemedWindow
         Tabs.ItemsSource = _docs;
 
         RegisterCommands();
+        BindFindResults(FindResultsPanel, FindResultsList, CopyText);
         ApplySettingsToGlobals();
         RestoreWindowBounds();
         StateChanged += (_, _) =>

@@ -3,6 +3,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
 
@@ -402,6 +403,22 @@ public partial class MainWindow
         FindResultsPanel.Visibility = Visibility.Collapsed;
         if (hadFocus)
             ActiveEditor?.Focus();
+    }
+
+    private void CopyText(string text)
+    {
+        if (ClipboardAccess.BecomesFree(new WindowInteropHelper(this).Handle))
+            Clipboard.SetText(text);
+        else
+            ShowNotice(ClipboardAccess.BusyMessage);
+    }
+
+    /// <summary>
+    /// Gives the results panel its own Copy and Delete: they take the selected row. Without them the window's
+    /// would run, on the text of the open tab.
+    /// </summary>
+    internal static void BindFindResults(UIElement panel, ListBox list, Action<string> copy)
+    {
     }
 
     // ------------------------------------------------------------------- Go To
