@@ -270,14 +270,14 @@ public class ContentChangeTests : IDisposable
     }
 
     [Fact]
-    public void TheHashGoesIntoTheSessionWithUnsavedEditsAndComesBack()
+    public void TheHashGoesIntoTheSessionWithAndWithoutUnsavedEditsAndComesBack()
     {
         var stored = SessionState.Capture(@"C:\a.txt", "edits", isDirty: true, 0, new UTF8Encoding(false), new DiskStamp(1, 5), [1, 2, 3])!;
 
         var back = JsonSerializer.Deserialize<SessionTab>(JsonSerializer.Serialize(stored))!;
 
         Assert.Equal([1, 2, 3], back.Hash);
-        Assert.Null(SessionState.Capture(@"C:\a.txt", "", isDirty: false, 0, new UTF8Encoding(false), new DiskStamp(1, 5), [1, 2, 3])!.Hash);
+        Assert.Equal([1, 2, 3], SessionState.Capture(@"C:\a.txt", "", isDirty: false, 0, new UTF8Encoding(false), new DiskStamp(1, 5), [1, 2, 3])!.Hash);
     }
 
     [Fact]

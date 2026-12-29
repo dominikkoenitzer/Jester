@@ -56,13 +56,13 @@ public class SessionStateTests
     }
 
     [Fact]
-    public void AFileWithUnsavedEditsKeepsTheEditsAndTheStampTheyWereMadeAgainst()
+    public void AFileWithUnsavedEditsKeepsTheEditsAndTheLengthTheyWereMadeAgainst()
     {
         var tab = SessionState.Capture(A, "edited", isDirty: true, 6, Utf8, Stamp)!;
 
         Assert.Equal(A, tab.Path);
         Assert.Equal("edited", tab.Text);
-        Assert.Equal(Stamp, tab.Disk);
+        Assert.Equal(new DiskStamp(0, 42), tab.Disk);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public class SessionStateTests
     public void TheActiveTabCountsOnlyTheTabsKept()
     {
         var kept = Edited(null, "x");
-        var snapshot = SessionState.Snapshot(new SessionTab?[] { null, Saved(A), kept }, 2, DateTime.UtcNow);
+        var snapshot = SessionState.Snapshot(new SessionTab?[] { null, Saved(A), kept }, 2);
 
         Assert.Equal(2, snapshot.Tabs.Count);
         Assert.Equal(1, snapshot.ActiveTab);
@@ -94,7 +94,7 @@ public class SessionStateTests
     [Fact]
     public void ABlankActiveTabPassesTheFocusToTheNextTab()
     {
-        var snapshot = SessionState.Snapshot(new SessionTab?[] { Saved(A), null, Saved(B) }, 1, DateTime.UtcNow);
+        var snapshot = SessionState.Snapshot(new SessionTab?[] { Saved(A), null, Saved(B) }, 1);
 
         Assert.Equal(1, snapshot.ActiveTab);
     }
@@ -102,7 +102,7 @@ public class SessionStateTests
     [Fact]
     public void ABlankLastTabPassesTheFocusBack()
     {
-        var snapshot = SessionState.Snapshot(new SessionTab?[] { Saved(A), null }, 1, DateTime.UtcNow);
+        var snapshot = SessionState.Snapshot(new SessionTab?[] { Saved(A), null }, 1);
 
         Assert.Equal(0, snapshot.ActiveTab);
     }
@@ -294,6 +294,13 @@ public class SessionStateTests
         saved.Disk = Stamp;
         Assert.Null(SessionState.KeptEncoding(saved, Stamp with { Length = 43 }));
         Assert.Null(SessionState.KeptEncoding(saved, null));
+
+        // Without a time, the length counts only with a hash to look at next.
+        saved.Disk = Stamp.WithoutTime();
+        Assert.Null(SessionState.KeptEncoding(saved, Stamp));
+        saved.Hash = [1, 2, 3];
+        Assert.Equal(1252, SessionState.KeptEncoding(saved, Stamp)?.CodePage);
+        Assert.Null(SessionState.KeptEncoding(saved, Stamp with { Length = 43 }));
     }
 
     // ---------------------------------------------------------- active tab

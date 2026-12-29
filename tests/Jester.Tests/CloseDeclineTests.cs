@@ -119,7 +119,7 @@ public class CloseDeclineTests : IDisposable
         var answers = new CloseAnswers();
         Assert.True(Write(store, [tab], answers).Written);
         tab.Editor.Text = "discard me";
-        var late = MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var keys);
+        var late = MainWindow.CaptureSession([tab], 0, null, out var keys);
         long sequence = store.NextSequence();
         store.Dispose();
 
@@ -175,7 +175,7 @@ public class CloseDeclineTests : IDisposable
 
         Assert.Empty(answers.Declined);
         Assert.Same(tab, Assert.Single(lapsed));
-        Assert.Equal("theirs", Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out _, answers.Declined).Tabs).Text);
+        Assert.Equal("theirs", Assert.Single(MainWindow.CaptureSession([tab], 0, null, out _, answers.Declined).Tabs).Text);
     });
 
     [Fact]
@@ -207,7 +207,7 @@ public class CloseDeclineTests : IDisposable
     }
 
     private static SessionWrite Write(SessionStore store, List<DocumentTab> docs, CloseAnswers answers, List<SessionTab>? carried = null) =>
-        store.Write(MainWindow.CaptureSession(docs, 0, DateTime.UtcNow, carried, out var keys, answers.Declined), store.NextSequence(), keys);
+        store.Write(MainWindow.CaptureSession(docs, 0, carried, out var keys, answers.Declined), store.NextSequence(), keys);
 
     // The tabs of the sessions taken over, as the window restores them; a text that cannot be put in a tab is carried.
     private static List<DocumentTab> Restored(SessionStore store, List<SessionTab> carried, string? cannotOpen = null)
@@ -219,13 +219,13 @@ public class CloseDeclineTests : IDisposable
             if (stored.Text == cannotOpen)
             {
                 carried.Add(stored);
-                store.Stored(stored, stored, merged.SavedUtc);
+                store.Stored(stored, stored, merged.Order);
                 continue;
             }
             bool loading = false;
             var tab = new DocumentTab();
             Assert.True(MainWindow.RestoreUnsaved(tab, stored, carried, ref loading));
-            store.Stored(tab, stored, merged.SavedUtc);
+            store.Stored(tab, stored, merged.Order);
             opened.Add(tab);
         }
         return opened;

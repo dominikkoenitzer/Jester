@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -26,14 +27,16 @@ internal sealed class SessionStore : IDisposable
     private readonly List<Adopted> _adopted = new();
     private long _sequence;
     private long _written;
+    // The highest place among all writes this window knows of.
+    private long _order;
     // A write numbered this or lower was captured before the answers at closing and is not run.
     private long _floor;
     private bool _disposed;
     // The keys whose text this window's session file holds, or null when that is not known.
     private HashSet<object>? _ownTexts = new();
     private readonly Func<SessionSnapshot, string> _serialize;
-    // The last stored version of each tab with unsaved text, and when it was written, by the key the window gives the tab.
-    private readonly Dictionary<object, (SessionTab Tab, DateTime SavedUtc)> _stored = new();
+    // The last stored version of each tab with unsaved text, and the place of its write among all, by the key the window gives the tab.
+    private readonly Dictionary<object, (SessionTab Tab, long Order)> _stored = new();
     // The session files of their own that hold the last stored version of a tab left out, by its key.
     private readonly Dictionary<object, (string Path, FileStream Claim)> _kept = new();
     private readonly HashSet<object> _answered = new();
@@ -66,6 +69,7 @@ internal sealed class SessionStore : IDisposable
         {
             // The folder is not there yet; Write makes it when the session is first written.
         }
+        OwnFiles.HideTimes(directory);
     }
 
     /// <summary>Whether a session was ever stored here. Before that, the file list in
@@ -187,7 +191,8 @@ internal sealed class SessionStore : IDisposable
             }
 
             // The clock of the PC can be set back, so the time a file was written counts only when a file of the id has no write number.
-            var winner = whole.All(w => w.Snapshot.Sequence > 0) ? whole.MaxBy(w => w.Snapshot.Sequence) : whole.MaxBy(w => w.Snapshot.SavedUtc);
+            var winner = whole.All(w => w.Snapshot.Sequence > 0) ? whole.MaxBy(w => w.Snapshot.Sequence) : whole.MaxBy(w => (w.Snapshot.Order, w.Snapshot.SavedUtc));
+            _order = Math.Max(_order, whole.Max(w => Place(w.Snapshot.Order)));
             won[group.Key] = winner.Snapshot;
             var others = whole.Where(w => w.File != winner.File).ToList();
             older[group.Key] = others.Select(o => o.Snapshot).ToList();
@@ -209,7 +214,8 @@ internal sealed class SessionStore : IDisposable
                 // Older than the one that left them out, whatever the clock said.
                 var savedUtc = older[id].Min(o => o.SavedUtc) is var oldest && oldest < winner.SavedUtc ? oldest
                     : winner.SavedUtc > DateTime.MinValue ? winner.SavedUtc.AddTicks(-1) : winner.SavedUtc;
-                snapshots.Add(new SessionSnapshot { Format = SessionSnapshot.CurrentFormat, SavedUtc = savedUtc, Tabs = taken });
+                long order = Math.Max(0, Math.Min(older[id].Min(o => o.Order), winner.Order - 1));
+                snapshots.Add(new SessionSnapshot { Format = SessionSnapshot.CurrentFormat, SavedUtc = savedUtc, Order = order, Tabs = taken });
             }
         }
         return snapshots;
@@ -248,6 +254,7 @@ internal sealed class SessionStore : IDisposable
         try
         {
             _files.Move(file, kept, overwrite: false);
+            OwnFiles.HideTimes(kept);
             return kept;
         }
         catch
@@ -352,16 +359,17 @@ internal sealed class SessionStore : IDisposable
                 // The folder may have been missing at start, or gone since: make it and take the lock then.
                 Directory.CreateDirectory(_directory);
                 _lock ??= TryLock(_id);
+                long order = NextOrder();
                 while (true)
                 {
                     // The session names the own file of each tab it leaves out, so the id is known before the file is made.
                     var own = OwnIds(keys, left);
                     var leftOut = left.Order().Select(i => new LeftOutTab { Path = snapshot.Tabs[i].Path, Own = own.GetValueOrDefault(i) }).ToList();
-                    string? json = Text(Without(snapshot, left, sequence, leftOut, Superseded(keys, left)));
+                    string? json = Text(Without(snapshot, left, sequence, order, leftOut, Superseded(keys, left)));
                     if (json is not null)
                     {
                         // The last stored version of a tab left out is on the disk before the session without it.
-                        KeepLeftOut(keys, left, own, snapshot.SavedUtc, sequence);
+                        KeepLeftOut(keys, left, own, order, sequence);
                         _files.WriteText(temp, json);
                         if (ReadsBack(temp))
                             break;
@@ -378,27 +386,66 @@ internal sealed class SessionStore : IDisposable
             {
                 try { _files.Delete(temp); }
                 catch { /* best-effort cleanup of the temp file */ }
+                OwnFiles.HideTimes(_directory);
                 return SessionWrite.Failed;
             }
 
             var texts = Enumerable.Range(0, snapshot.Tabs.Count).Where(i => !left.Contains(i) && snapshot.Tabs[i].Text is not null).ToList();
             _ownTexts = keys is null || texts.Any(i => keys[i] is null) ? null : texts.Select(i => keys[i]!).ToHashSet();
-            TakeStored(snapshot.Tabs, keys, left, snapshot.SavedUtc);
+            TakeStored(snapshot.Tabs, keys, left, _order);
             // The files taken over and the own files this write named may go. A file that cannot be deleted yet stays
             // claimed, so no other window takes its tabs as well, and is tried again next time.
             DeleteAdopted();
+            // Last, as every file made, moved or deleted in it moves the time of the folder.
+            OwnFiles.HideTimes(_path, _directory);
             return new SessionWrite(true, left.Order().Select(i => keys?[i]).OfType<object>().ToList());
         }
     }
 
-    /// <summary>The stored version a tab came back with, written at <paramref name="savedUtc"/>, for the window to name
-    /// by <paramref name="key"/> until it writes the tab itself.</summary>
-    public void Stored(object key, SessionTab tab, DateTime savedUtc)
+    // The next place among the writes of all windows, which share one count in a file of its own. Each write takes the file for a
+    // moment; when it cannot be had, the window goes on from the highest place it knows. The count says how many, never when.
+    private long NextOrder()
+    {
+        for (int tries = 0; tries < 7; tries++)
+        {
+            if (tries > 0)
+                Thread.Sleep(10);
+            try
+            {
+                using var file = new FileStream(System.IO.Path.Combine(_directory, "order"), FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite, FileShare.None, bufferSize: 1);
+                byte[] digits = new byte[OrderDigits];
+                int read = file.ReadAtLeast(digits, digits.Length, throwOnEndOfStream: false);
+                bool counted = long.TryParse(Encoding.ASCII.GetString(digits, 0, read), NumberStyles.None, CultureInfo.InvariantCulture, out long shared);
+                long next = Math.Max(counted ? Place(shared) : 0, _order) + 1;
+                // As many digits every time, so a write cut off leaves no shorter number behind.
+                file.Position = 0;
+                file.Write(Encoding.ASCII.GetBytes(next.ToString("D" + OrderDigits, CultureInfo.InvariantCulture)));
+                OwnFiles.HideTimes(file.SafeFileHandle);
+                _order = next;
+                return next;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Another window has it just now, or the folder takes no new file.
+            }
+        }
+        return ++_order;
+    }
+
+    private const int OrderDigits = 16;
+
+    // A place no count reaches comes from a file edited by hand, and is none.
+    private static long Place(long order) => order is > 0 and < 1_000_000_000_000_000 ? order : 0;
+
+    /// <summary>The stored version a tab came back with, written at the place <paramref name="order"/> among all writes, for the
+    /// window to name by <paramref name="key"/> until it writes the tab itself.</summary>
+    public void Stored(object key, SessionTab tab, long order)
     {
         lock (_writeGate)
         {
             if (tab.Text is not null)
-                _stored[key] = (tab, savedUtc);
+                _stored[key] = (tab, order);
         }
     }
 
@@ -507,18 +554,18 @@ internal sealed class SessionStore : IDisposable
         return largest >= 0 && left.Add(largest);
     }
 
-    /// <summary>The snapshot as written by write <paramref name="sequence"/>: without the tabs left out, which are not stored at
-    /// all, so none is stored as a saved one, and naming them in <paramref name="leftOut"/>, with the ids of the files still on the
+    /// <summary>The snapshot as written by write <paramref name="sequence"/>, at the place <paramref name="order"/> among the
+    /// writes of all windows: without the tabs left out, which are not stored at all, so none is stored as a saved one, and naming them in <paramref name="leftOut"/>, with the ids of the files still on the
     /// disk that may go in <paramref name="superseded"/>; the active tab moves back past each one, as in a session read with tabs dropped.</summary>
-    internal static SessionSnapshot Without(SessionSnapshot snapshot, IReadOnlySet<int> left, long sequence, List<LeftOutTab> leftOut,
+    internal static SessionSnapshot Without(SessionSnapshot snapshot, IReadOnlySet<int> left, long sequence, long order, List<LeftOutTab> leftOut,
         List<string> superseded)
     {
-        var tabs = snapshot.Tabs.Where((_, i) => !left.Contains(i)).ToList();
+        var tabs = snapshot.Tabs.Where((_, i) => !left.Contains(i)).Select(tab => tab.WithoutTime()).ToList();
         int active = snapshot.ActiveTab - left.Count(i => i < snapshot.ActiveTab);
         return new SessionSnapshot
         {
             Format = snapshot.Format,
-            SavedUtc = snapshot.SavedUtc,
+            Order = order,
             Sequence = sequence,
             LeftOut = leftOut,
             Superseded = superseded,
@@ -565,7 +612,7 @@ internal sealed class SessionStore : IDisposable
     }
 
     // Each tab left out with a stored version gets a session file of its own, under the id the session names, whose lock this window holds.
-    private void KeepLeftOut(IReadOnlyList<object?>? keys, HashSet<int> left, Dictionary<int, string> own, DateTime sessionUtc, long sequence)
+    private void KeepLeftOut(IReadOnlyList<object?>? keys, HashSet<int> left, Dictionary<int, string> own, long order, long sequence)
     {
         foreach (int i in left)
         {
@@ -576,21 +623,21 @@ internal sealed class SessionStore : IDisposable
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                // Dated when that version was written, and older than the session written now, which keeps the active tab.
-                var savedUtc = last.SavedUtc < sessionUtc ? last.SavedUtc : sessionUtc.AddTicks(-1);
+                // At the place where that version was written, and before the session written now, which keeps the active tab.
                 string json = _serialize(new SessionSnapshot
                 {
                     Format = SessionSnapshot.CurrentFormat,
-                    SavedUtc = savedUtc,
+                    Order = Math.Min(last.Order, order - 1),
                     Sequence = sequence,
                     LeftOut = [],
                     Superseded = [],
-                    Tabs = { last.Tab },
+                    Tabs = { last.Tab.WithoutTime() },
                 });
                 _files.WriteText(temp, json);
                 if (!ReadsBack(temp))
                     throw new IOException("A kept tab cannot be read back.");
                 _files.Move(temp, path, overwrite: false);
+                OwnFiles.HideTimes(path);
             }
             catch
             {
@@ -604,7 +651,7 @@ internal sealed class SessionStore : IDisposable
     }
 
     // The tabs just written are stored in this version now; a file of their own that held an older one goes.
-    private void TakeStored(List<SessionTab> tabs, IReadOnlyList<object?>? keys, HashSet<int> left, DateTime savedUtc)
+    private void TakeStored(List<SessionTab> tabs, IReadOnlyList<object?>? keys, HashSet<int> left, long order)
     {
         if (keys is null)
             return;
@@ -617,7 +664,7 @@ internal sealed class SessionStore : IDisposable
             if (left.Contains(i))
                 continue;
             if (tabs[i].Text is not null)
-                _stored[key] = (tabs[i], savedUtc);
+                _stored[key] = (tabs[i], order);
             else
                 _stored.Remove(key);
             // It holds an older version of the tab than this write, which names it; one that cannot be deleted yet is named on until it goes.
@@ -650,6 +697,7 @@ internal sealed class SessionStore : IDisposable
                 adopted.Claim.Dispose();
             _adopted.Clear();
             _lock?.Dispose();
+            OwnFiles.HideTimes(_directory);
         }
     }
 
@@ -677,8 +725,10 @@ internal sealed class SessionStore : IDisposable
     {
         try
         {
-            return new FileStream(System.IO.Path.Combine(_directory, id + ".lock"), FileMode.OpenOrCreate,
+            var held = new FileStream(System.IO.Path.Combine(_directory, id + ".lock"), FileMode.OpenOrCreate,
                 FileAccess.ReadWrite, FileShare.None, bufferSize: 1, FileOptions.DeleteOnClose);
+            OwnFiles.HideTimes(held.SafeFileHandle);
+            return held;
         }
         catch
         {

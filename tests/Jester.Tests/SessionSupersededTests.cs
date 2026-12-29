@@ -135,7 +135,7 @@ public class SessionSupersededTests : IDisposable
     }
 
     private static SessionWrite Write(SessionStore store, List<DocumentTab> docs) =>
-        store.Write(MainWindow.CaptureSession(docs, 0, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys);
+        store.Write(MainWindow.CaptureSession(docs, 0, null, out var keys), store.NextSequence(), keys);
 
     // The tabs of the sessions taken over, as the window restores them and names their stored versions.
     private static List<DocumentTab> Restored(SessionStore store)
@@ -147,7 +147,7 @@ public class SessionSupersededTests : IDisposable
             bool loading = false;
             var tab = new DocumentTab();
             Assert.True(MainWindow.RestoreUnsaved(tab, stored, [], ref loading));
-            store.Stored(tab, stored, merged.SavedUtc);
+            store.Stored(tab, stored, merged.Order);
             opened.Add(tab);
         }
         return opened;

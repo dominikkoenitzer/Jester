@@ -58,6 +58,11 @@ internal static class PdfExporter
                     t.TotalPages();
                 });
             });
+        }).WithMetadata(new DocumentMetadata
+        {
+            // Without these the PDF would say when it was exported.
+            CreationDate = OwnFiles.Fixed,
+            ModifiedDate = OwnFiles.Fixed,
         });
 
         // GeneratePdf(path) deletes the old file before it renders, so a failed render would leave an empty one.

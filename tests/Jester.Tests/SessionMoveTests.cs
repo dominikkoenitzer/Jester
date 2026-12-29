@@ -29,7 +29,7 @@ public class SessionMoveTests : IDisposable
         {
             Assert.True(Write(store, [tab]).Written);
             tab.Editor.Text = "v2, too large to keep";
-            var snapshot = MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var keys);
+            var snapshot = MainWindow.CaptureSession([tab], 0, null, out var keys);
             long sequence = store.NextSequence();
             Reloaded(tab, copy);
             store.Moved(tab, copy, store.NextSequence());
@@ -76,13 +76,13 @@ public class SessionMoveTests : IDisposable
         {
             Assert.True(Write(store, [tab]).Written);
             tab.Editor.Text = "v2, too large to keep";
-            var before = MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var beforeKeys);
+            var before = MainWindow.CaptureSession([tab], 0, null, out var beforeKeys);
             long beforeSequence = store.NextSequence();
             Reloaded(tab, first);
             store.Moved(tab, first, store.NextSequence());
             tab.Editor.Text = "w1";
             tab.IsDirty = true;
-            var between = MainWindow.CaptureSession([tab, first], 0, DateTime.UtcNow, null, out var betweenKeys);
+            var between = MainWindow.CaptureSession([tab, first], 0, null, out var betweenKeys);
             long betweenSequence = store.NextSequence();
             Reloaded(tab, second);
             store.Moved(tab, second, store.NextSequence());
@@ -107,7 +107,7 @@ public class SessionMoveTests : IDisposable
             Assert.Same(tab, Assert.Single(Write(store, [tab]).LeftOut));
             // Undone back to the version its own file holds.
             tab.Editor.Text = "v1";
-            var snapshot = MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var keys);
+            var snapshot = MainWindow.CaptureSession([tab], 0, null, out var keys);
             long sequence = store.NextSequence();
             Reloaded(tab, copy);
             store.Moved(tab, copy, store.NextSequence());
@@ -128,7 +128,7 @@ public class SessionMoveTests : IDisposable
     }
 
     private static SessionWrite Write(SessionStore store, List<DocumentTab> docs) =>
-        store.Write(MainWindow.CaptureSession(docs, 0, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys);
+        store.Write(MainWindow.CaptureSession(docs, 0, null, out var keys), store.NextSequence(), keys);
 
     // Every unsaved text a window that starts now would get back.
     private List<string?> Texts()

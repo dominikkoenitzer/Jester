@@ -33,7 +33,7 @@ public class FileGoneTests : IDisposable
             File.Delete(path);
 
             MainWindow.RecheckBeforeSessionEnds([tab]);
-            var stored = Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs);
+            var stored = Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs);
 
             Assert.True(tab.IsDirty);
             Assert.Equal("the only copy", stored.Text);
@@ -100,7 +100,7 @@ public class FileGoneTests : IDisposable
             Assert.Equal(DiskLook.Unknown, look);
             Assert.False(tab.IsDirty);
             Assert.Equal(CloseAsk.Nothing, MainWindow.CloseQuestion(tab, look));
-            Assert.Null(Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs).Text);
+            Assert.Null(Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs).Text);
         });
     }
 
@@ -171,7 +171,7 @@ public class FileGoneTests : IDisposable
             MainWindow.RecheckBeforeSessionEnds([tab]);
 
             Assert.True(tab.IsDirty);
-            Assert.Equal("the only copy", Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs).Text);
+            Assert.Equal("the only copy", Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs).Text);
         });
     }
 

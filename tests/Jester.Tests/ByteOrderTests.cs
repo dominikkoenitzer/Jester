@@ -84,9 +84,11 @@ public class ByteOrderTests : IDisposable
     {
         string path = Path.Combine(_dir, "a.txt");
         File.WriteAllText(path, "Notes", Encoding.Unicode);
-        var stored = SessionState.Capture(path, "", isDirty: false, 0, Encoding.BigEndianUnicode, DiskStamp.Of(path))!;
+        var stored = SessionState.Capture(path, "", isDirty: false, 0, Encoding.BigEndianUnicode, DiskStamp.Of(path),
+            MainWindow.HashOf(File.ReadAllBytes(path)))!;
 
-        var (text, encoding) = MainWindow.ReadKept(path, SessionState.KeptEncoding(stored, DiskStamp.Of(path))!, out _);
+        Assert.NotNull(SessionState.KeptEncoding(stored, DiskStamp.Of(path)));
+        var (text, encoding) = MainWindow.ReadStored(path, stored, out _);
 
         Assert.Equal("Notes", text);
         Assert.Equal("utf-16le", MainWindow.EncodingKey(encoding));
