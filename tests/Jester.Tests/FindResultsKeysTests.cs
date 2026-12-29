@@ -7,11 +7,16 @@ using Xunit;
 namespace Jester.Tests;
 
 /// <summary>
-/// Copy, Delete, Cut and Paste with the keyboard in the Find in Files results belong to the results. The window has
-/// these commands too, for the text of the open tab, and must not get them from there.
+/// The editing commands with the keyboard in the Find in Files results belong to the results. The window has
+/// them too, for the text of the open tab, and must not get them from there.
 /// </summary>
 public class FindResultsKeysTests
 {
+    private static readonly RoutedUICommand[] Others =
+    [
+        ApplicationCommands.Cut, ApplicationCommands.Paste, ApplicationCommands.Undo, ApplicationCommands.Redo, ApplicationCommands.SelectAll,
+    ];
+
     [Fact]
     public void DeleteTakesTheRowOutOfTheResultsAndNothingElse() => StaThread.Run(() =>
     {
@@ -60,9 +65,9 @@ public class FindResultsKeysTests
     });
 
     [Fact]
-    public void CutAndPasteDoNothingThere() => StaThread.Run(() =>
+    public void TheOtherEditingCommandsDoNothingThere() => StaThread.Run(() =>
     {
-        foreach (var command in new[] { ApplicationCommands.Cut, ApplicationCommands.Paste })
+        foreach (var command in Others)
         {
             var results = new Results("one", "two");
             results.List.SelectedIndex = 1;
@@ -92,7 +97,7 @@ public class FindResultsKeysTests
             List.ItemsSource = Rows;
             var panel = new Border { Child = List };
             var window = new Border { Child = panel };
-            foreach (var command in new[] { ApplicationCommands.Copy, ApplicationCommands.Delete, ApplicationCommands.Cut, ApplicationCommands.Paste })
+            foreach (var command in Others.Concat([ApplicationCommands.Copy, ApplicationCommands.Delete]))
                 window.CommandBindings.Add(new CommandBinding(command, (_, _) => ReachedTheWindow++));
             MainWindow.BindFindResults(panel, List, text => Copied = text);
         }

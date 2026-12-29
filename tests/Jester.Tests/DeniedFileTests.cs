@@ -93,6 +93,34 @@ public class DeniedFileTests : IDisposable
         Assert.Equal(theirs.WordWrap, both.WordWrap);
     }
 
+    [Fact]
+    public void SettingsHeldForAMomentAreSavedOnceTheyAreFree()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        string path = Path.Combine(_dir, "settings.json");
+        new AppSettings { Zoom = 1 }.SaveTo(path);
+        var mine = AppSettings.LoadFrom(path);
+        var theirs = AppSettings.LoadFrom(path);
+        theirs.WordWrap = !theirs.WordWrap;
+        theirs.SaveTo(path);
+
+        mine.Zoom = 3;
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = new Thread(() =>
+        {
+            Thread.Sleep(100);
+            held.Dispose();
+        });
+        release.Start();
+        mine.SaveTo(path);
+        release.Join();
+
+        var both = AppSettings.LoadFrom(path);
+        Assert.Equal(3, both.Zoom);
+        Assert.Equal(theirs.WordWrap, both.WordWrap);
+    }
+
     private string Hidden(out string folder)
     {
         folder = Path.Combine(_dir, "closed");
