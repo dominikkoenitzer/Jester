@@ -56,14 +56,7 @@ internal sealed class AppSettings
     /// <summary>Notes a file opened in this window, so the next save adds it even when another window cleared it.</summary>
     internal void FileOpened(string file) => _opened.Add(file);
 
-    public static AppSettings Load()
-    {
-        var settings = LoadFrom(SettingsPath);
-        // Reading a file can move its access time.
-        if (!settings._keepsFile)
-            OwnFiles.HideTimes(SettingsPath);
-        return settings;
-    }
+    public static AppSettings Load() => LoadFrom(SettingsPath);
 
     public void Save() => SaveTo(SettingsPath);
 
@@ -97,7 +90,6 @@ internal sealed class AppSettings
                 {
                     // The next save writes over what could not be read, so the file is kept beside it first.
                     File.Copy(path, path + ".unreadable", overwrite: true);
-                    OwnFiles.HideTimes(path + ".unreadable");
                     loaded = ReadableFields(json);
                 }
                 if (loaded is not null)
@@ -182,7 +174,6 @@ internal sealed class AppSettings
             var mine = JsonSerializer.SerializeToNode(this)!.AsObject();
             files.WriteText(temp, TextFor(path, mine));
             files.Move(temp, path, overwrite: true);
-            OwnFiles.HideTimes(path);
             // This window's own values, not the merged ones: a field the other window changed is still not ours.
             _lastKnown = mine;
             _opened.Clear();
@@ -193,9 +184,6 @@ internal sealed class AppSettings
             try { File.Delete(temp); }
             catch { /* best-effort cleanup of the temp file */ }
         }
-        // Last, as every file made, moved or deleted in it moves the time of the folder.
-        if (Path.GetDirectoryName(path) is { Length: > 0 } folder)
-            OwnFiles.HideTimes(folder);
     }
 
     /// <summary>

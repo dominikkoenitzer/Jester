@@ -7,9 +7,9 @@ using Xunit;
 namespace Jester.Tests;
 
 /// <summary>
-/// Nothing Jester keeps tells when someone did something: no date and no clock time in the session, the crash log or a PDF,
-/// and none as a file time of its own files. What hung on a time still works: the newest session still comes last, and a
-/// file changed on disk is still noticed after a restart, also with a session an older Jester wrote.
+/// Nothing Jester keeps tells when someone did something: no date and no clock time in the session, the crash log or a PDF.
+/// What hung on a time still works: the newest session still comes last, and a file changed on disk is still noticed
+/// after a restart, also with a session an older Jester wrote.
 /// </summary>
 public class NoActionTimeTests : IDisposable
 {
@@ -237,54 +237,6 @@ public class NoActionTimeTests : IDisposable
         Assert.Equal("(Dispatcher)\nSystem.Exception: at [2026-10-10T14:00] in a text\n\n(AppDomain)\nSystem.Exception: second\n\n", File.ReadAllText(log));
     }
 
-    // -------------------------------------------------------------- own files
-
-    [Fact]
-    public void TheSessionFilesAndTheirFolderShowTheFixedTime()
-    {
-        using (var store = new SessionStore(Sessions))
-        {
-            Assert.True(store.Write(Session(Edited(null, "words")), store.NextSequence()));
-
-            foreach (string file in Directory.GetFiles(Sessions))
-                AssertFixed(file);
-            Assert.Contains(Directory.GetFiles(Sessions), file => file.EndsWith(".lock", StringComparison.Ordinal));
-            AssertFixed(Sessions);
-        }
-        // Closing the window takes the lock file out of it.
-        AssertFixed(Sessions);
-    }
-
-    [Fact]
-    public void TheSettingsTheCrashLogAndTheirFolderShowTheFixedTime()
-    {
-        string folder = Path.Combine(_dir, "Jester");
-        string settings = Path.Combine(folder, "settings.json");
-        string log = Path.Combine(folder, "crash.log");
-
-        new AppSettings { Zoom = 2 }.SaveTo(settings);
-        AssertFixed(settings);
-        AssertFixed(folder);
-        CrashLog.Append(log, "Dispatcher", new InvalidOperationException("made up"));
-        AssertFixed(log);
-        AssertFixed(folder);
-
-        File.WriteAllText(settings, "{ broken");
-        AppSettings.LoadFrom(settings);
-        AssertFixed(settings + ".unreadable");
-    }
-
-    [Fact]
-    public void ATextFileKeepsTheTimeOfItsOwn()
-    {
-        string path = Text("a.txt", "words");
-        var before = DateTime.UtcNow.AddMinutes(-1);
-
-        MainWindow.SafeWrite(path, "new words", Utf8, FileOps.Real);
-
-        Assert.True(File.GetLastWriteTimeUtc(path) > before);
-    }
-
     // -------------------------------------------------------------------- PDF
 
     [Fact]
@@ -306,13 +258,6 @@ public class NoActionTimeTests : IDisposable
         string path = Path.Combine(_dir, name);
         File.WriteAllText(path, text);
         return path;
-    }
-
-    private static void AssertFixed(string path)
-    {
-        bool folder = Directory.Exists(path);
-        Assert.Equal(OwnFiles.Fixed, folder ? Directory.GetLastWriteTimeUtc(path) : File.GetLastWriteTimeUtc(path));
-        Assert.Equal(OwnFiles.Fixed, folder ? Directory.GetCreationTimeUtc(path) : File.GetCreationTimeUtc(path));
     }
 
     private void Old(string savedUtc, string path, string text) =>

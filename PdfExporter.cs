@@ -7,6 +7,9 @@ namespace Jester;
 /// <summary>Renders the editor's text to a paginated A4 PDF document.</summary>
 internal static class PdfExporter
 {
+    // QuestPDF always writes two dates, by itself those of the export, so every PDF gets the same.
+    private static readonly DateTime AnyDate = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
     static PdfExporter()
     {
         // QuestPDF Community licence: free for individuals and small businesses.
@@ -60,9 +63,8 @@ internal static class PdfExporter
             });
         }).WithMetadata(new DocumentMetadata
         {
-            // Without these the PDF would say when it was exported.
-            CreationDate = OwnFiles.Fixed,
-            ModifiedDate = OwnFiles.Fixed,
+            CreationDate = AnyDate,
+            ModifiedDate = AnyDate,
         });
 
         // GeneratePdf(path) deletes the old file before it renders, so a failed render would leave an empty one.

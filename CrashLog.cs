@@ -14,10 +14,8 @@ internal static class CrashLog
     /// <summary>Adds an error at the end of the log.</summary>
     internal static void Append(string path, string source, Exception ex)
     {
-        string folder = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(folder);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.AppendAllText(path, $"({source})\n{ex}\n\n");
-        OwnFiles.HideTimes(path, folder);
     }
 
     /// <summary>Takes the times out of a log an older Jester wrote.</summary>
@@ -31,7 +29,6 @@ internal static class CrashLog
             string without = OldTime.Replace(text, "");
             if (without.Length != text.Length)
                 File.WriteAllText(path, without);
-            OwnFiles.HideTimes(path);
         }
         catch
         {

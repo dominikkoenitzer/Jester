@@ -70,7 +70,6 @@ internal sealed class SessionStore : IDisposable
         {
             // The folder is not there yet; Write makes it when the session is first written.
         }
-        OwnFiles.HideTimes(directory);
     }
 
     /// <summary>Whether a session was ever stored here. Before that, the file list in
@@ -255,7 +254,6 @@ internal sealed class SessionStore : IDisposable
         try
         {
             _files.Move(file, kept, overwrite: false);
-            OwnFiles.HideTimes(kept);
             return kept;
         }
         catch
@@ -387,7 +385,6 @@ internal sealed class SessionStore : IDisposable
             {
                 try { _files.Delete(temp); }
                 catch { /* best-effort cleanup of the temp file */ }
-                OwnFiles.HideTimes(_directory);
                 return SessionWrite.Failed;
             }
 
@@ -397,8 +394,6 @@ internal sealed class SessionStore : IDisposable
             // The files taken over and the own files this write named may go. A file that cannot be deleted yet stays
             // claimed, so no other window takes its tabs as well, and is tried again next time.
             DeleteAdopted();
-            // Last, as every file made, moved or deleted in it moves the time of the folder.
-            OwnFiles.HideTimes(_path, _directory);
             return new SessionWrite(true, left.Order().Select(i => keys?[i]).OfType<object>().ToList());
         }
     }
@@ -422,7 +417,6 @@ internal sealed class SessionStore : IDisposable
                 // As many digits every time, so a write cut off leaves no shorter number behind.
                 file.Position = 0;
                 file.Write(Encoding.ASCII.GetBytes(next.ToString("D" + OrderDigits, CultureInfo.InvariantCulture)));
-                OwnFiles.HideTimes(file.SafeFileHandle);
                 _order = next;
                 return next;
             }
@@ -638,7 +632,6 @@ internal sealed class SessionStore : IDisposable
                 if (!ReadsBack(temp))
                     throw new IOException("A kept tab cannot be read back.");
                 _files.Move(temp, path, overwrite: false);
-                OwnFiles.HideTimes(path);
             }
             catch
             {
@@ -698,7 +691,6 @@ internal sealed class SessionStore : IDisposable
                 adopted.Claim.Dispose();
             _adopted.Clear();
             _lock?.Dispose();
-            OwnFiles.HideTimes(_directory);
         }
     }
 
@@ -726,10 +718,8 @@ internal sealed class SessionStore : IDisposable
     {
         try
         {
-            var held = new FileStream(System.IO.Path.Combine(_directory, id + ".lock"), FileMode.OpenOrCreate,
+            return new FileStream(System.IO.Path.Combine(_directory, id + ".lock"), FileMode.OpenOrCreate,
                 FileAccess.ReadWrite, FileShare.None, bufferSize: 1, FileOptions.DeleteOnClose);
-            OwnFiles.HideTimes(held.SafeFileHandle);
-            return held;
         }
         catch
         {

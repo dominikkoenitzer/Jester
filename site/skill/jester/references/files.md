@@ -2,7 +2,7 @@
 
 Jester keeps its own data in `%AppData%\Jester` (usually `C:\Users\<name>\AppData\Roaming\Jester`). The app itself is the single file `Jester.exe`, wherever the user keeps it.
 
-None of these files says when the user did something. Their contents hold no date and no time, and the files and folders all show 1 January 2000 as their date. To find the newest session, compare `Order`, not the file dates.
+None of these files holds a date or a time of something the user did. The newest session is the one with the highest `Order`.
 
 ## settings.json
 
