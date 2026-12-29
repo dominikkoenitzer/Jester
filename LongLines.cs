@@ -110,14 +110,15 @@ internal sealed class LongLines : VisualLineElementGenerator
         var source = _document!.GetLineByOffset(e.Offset);
         if (!_lines.TryGetValue(source, out var line))
             return;
-        if (!_metrics.Wrap || line.Length + e.InsertionLength - e.RemovalLength != source.Length)
+        int at = e.Offset - source.Offset;
+        // An edit that goes on past the line can still leave it as long as an edit inside it would.
+        if (!_metrics.Wrap || at + e.RemovalLength > line.Length || line.Length + e.InsertionLength - e.RemovalLength != source.Length)
         {
             _lines.Remove(source);
             return;
         }
 
         int start = 0, first = 0;
-        int at = e.Offset - source.Offset;
         while (first < line.Lengths.Count - 1 && start + line.Lengths[first] <= at)
             start += line.Lengths[first++];
         int last = first, end = start + line.Lengths[first];
@@ -346,7 +347,7 @@ internal sealed class LongLines : VisualLineElementGenerator
                     double height = 0;
                     for (int i = stretch.First; i <= stretch.Last; i++)
                         height += HeightOf(line, i);
-                    return new Gap(stretch.Length, height, _metrics.RowHeight - _view.DefaultBaseline, ends);
+                    return new Gap(CurrentContext.VisualLine, stretch.Length, height, _metrics.RowHeight - _view.DefaultBaseline, ends);
                 }
                 if (!ends && at >= TailOf(stretch))
                     return new Tail(CurrentContext.VisualLine, stretch.Start + stretch.Length - at);
@@ -539,11 +540,38 @@ internal sealed class LongLines : VisualLineElementGenerator
         }
     }
 
-    /// <summary>Pieces out of view: empty space as tall as their rows.</summary>
-    private sealed class Gap(int length, double height, double below, bool ends) : VisualLineElement(ends ? 1 : 2, length)
+    /// <summary>
+    /// Pieces out of view: empty space as tall as their rows. Its middle column stands for the
+    /// word border last asked for in there, so a word that runs into it ends where the text says.
+    /// </summary>
+    private sealed class Gap(VisualLine parent, int length, double height, double below, bool ends) : VisualLineElement(ends ? 2 : 3, length)
     {
+        private int _border;
+
+        private int Start => parent.FirstDocumentLine.Offset + RelativeTextOffset;
+
         public override TextRun CreateTextRun(int startVisualColumn, ITextRunConstructionContext context) =>
             startVisualColumn > VisualColumn ? new TextEndOfLine(1, TextRunProperties) : new Space(height, below, TextRunProperties);
+
+        public override int GetRelativeOffset(int visualColumn) =>
+            visualColumn == VisualColumn + 1 ? RelativeTextOffset + _border : base.GetRelativeOffset(visualColumn);
+
+        public override int GetNextCaretPosition(int visualColumn, LogicalDirection direction, CaretPositioningMode mode)
+        {
+            if (mode is CaretPositioningMode.Normal or CaretPositioningMode.EveryCodepoint)
+                return base.GetNextCaretPosition(visualColumn, direction, mode);
+            int end = VisualColumn + VisualLength;
+            int from = visualColumn <= VisualColumn ? visualColumn - VisualColumn
+                : visualColumn >= end ? DocumentLength + visualColumn - end
+                : _border;
+            int at = TextUtilities.GetNextCaretPosition(parent.Document, Start + from, direction, mode) - Start;
+            if (at < 0 || at > DocumentLength)
+                return -1;
+            if (at == 0 || at == DocumentLength)
+                return at == 0 ? VisualColumn : end;
+            _border = at;
+            return VisualColumn + 1;
+        }
     }
 
     private sealed class Space(double height, double below, TextRunProperties properties) : TextEmbeddedObject
@@ -552,7 +580,7 @@ internal sealed class LongLines : VisualLineElementGenerator
         public override LineBreakCondition BreakAfter => LineBreakCondition.BreakPossible;
         public override bool HasFixedSize => true;
         public override CharacterBufferReference CharacterBufferReference => default;
-        public override int Length => 1;
+        public override int Length => 2;
         public override TextRunProperties Properties => properties;
         public override TextEmbeddedObjectMetrics Format(double remainingParagraphWidth) => new(0, height, height - below);
         public override Rect ComputeBoundingBox(bool rightToLeft, bool sideways) => new(0, below - height, 0, height);
