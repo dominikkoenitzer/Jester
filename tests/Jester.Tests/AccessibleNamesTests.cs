@@ -50,6 +50,17 @@ public class AccessibleNamesTests
     }
 
     [Fact]
+    public void EveryListInTheMainWindowHasAName()
+    {
+        var lists = Xaml("MainWindow.xaml").Descendants(Wpf + "ListBox").ToList();
+
+        Assert.NotEmpty(lists);
+        foreach (var list in lists)
+            Assert.True(list.Attribute("AutomationProperties.Name") is not null || list.Attribute("AutomationProperties.LabeledBy") is not null,
+                $"MainWindow.xaml: {list.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml"))?.Value} has no name");
+    }
+
+    [Fact]
     public void AFindInFilesResultIsReadOutByItsLocationAndText() => StaThread.Run(() =>
     {
         var result = new FindResult { FilePath = @"C:\notes\todo.txt", Line = 3, Column = 1, Length = 4, Location = "todo.txt:3", Preview = "buy milk" };
