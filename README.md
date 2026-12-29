@@ -95,12 +95,12 @@ The executable lands in `bin/Release/net10.0-windows/win-x64/publish/Jester.exe`
 dotnet test Jester.sln
 ```
 
-702 xunit tests cover the parts that work without a window: find/replace,
+723 xunit tests cover the parts that work without a window: find/replace,
 settings persistence, the command table, file encodings and line endings, the
 session that keeps unsaved tabs, the line index behind the status bar, and the
-editor's own edits, gutter and current-line highlight, laid out with no window.
-The rest of the WPF views are verified by running the app. CI runs the same
-command.
+editor's own edits, gutter, current-line highlight and very long lines, laid out
+with no window. The rest of the WPF views are verified by running the app. CI
+runs the same command.
 
 ```sh
 dotnet run -c Release --project tests/Jester.Bench
@@ -128,6 +128,7 @@ documents. It is not part of the solution, so CI leaves it out.
 | `FileIdentity.cs` | Whether two paths are the same file, by its volume and file number. |
 | `EditorView.cs` | One document's editor surface (AvalonEdit editor + gutter + current-line highlight). |
 | `ClipboardAccess.cs` | Whether there is text to paste, and the wait for a clipboard another program holds. |
+| `LongLines.cs` | Lays out only the visible part of a very long line. |
 | `LineNumberMargin.cs` | The line-number gutter drawn beside each editor. |
 | `LineIndex.cs` | Line lookups and the line ending, kept per edit for the status bar and gutter. |
 | `DocumentTab.cs` | Per-tab document state (path, encoding, dirty flag). |
