@@ -335,7 +335,7 @@ public partial class MainWindow : ThemedWindow
     /// <summary>Opens a file in a new tab, or skips it if it has gone or cannot be read, which the start then names. Without
     /// an encoding, the file's own is detected. A file named on the command line that does not look
     /// like text waits for the question until the window is up.</summary>
-    private DocumentTab? OpenStartupFile(string path, Encoding? kept = null, bool fromSession = true)
+    private DocumentTab? OpenStartupFile(string path, SessionTab? stored = null, bool fromSession = true)
     {
         if (!File.Exists(path))
         {
@@ -346,7 +346,7 @@ public partial class MainWindow : ThemedWindow
         {
             var stamp = DiskStamp.Of(path);
             byte[] hash;
-            var (text, encoding) = kept is null ? ReadFile(path, out hash) : ReadKept(path, kept, out hash);
+            var (text, encoding) = stored is null ? ReadFile(path, out hash) : ReadStored(path, stored, out hash);
             if (AskAtStart(text, fromSession))
             {
                 // The same file named twice, say also by its short name, is asked about once.
@@ -418,6 +418,10 @@ public partial class MainWindow : ThemedWindow
         }
         _askAtStart.Clear();
     }
+
+    /// <summary>Reads a saved file of the last session: in the encoding it was kept in while it is unchanged, else as detected.</summary>
+    internal static (string Text, Encoding Encoding) ReadStored(string path, SessionTab stored, out byte[] hash) =>
+        SessionState.KeptEncoding(stored, DiskStamp.Of(path)) is { } kept ? ReadKept(path, kept, out hash) : ReadFile(path, out hash);
 
     /// <summary>Reads a file of the last session in the encoding it kept. One the file does not fit gives
     /// way to the detected one, which keeps every byte.</summary>

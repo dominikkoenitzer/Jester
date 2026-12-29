@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -52,15 +51,11 @@ public partial class App : Application
             LogCrash("AppDomain", ex);
     }
 
-    private static string CrashLogPath => Path.Combine(AppPaths.DataDirectory, "crash.log");
-
     private static void LogCrash(string source, Exception ex)
     {
         try
         {
-            string path = CrashLogPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.AppendAllText(path, $"[{DateTime.Now:O}] ({source})\n{ex}\n\n");
+            CrashLog.Append(CrashLog.DefaultPath, source, ex);
         }
         catch
         {

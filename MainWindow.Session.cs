@@ -242,7 +242,7 @@ public partial class MainWindow
         {
             if (stored.Path is null)
                 return false;
-            var saved = OpenStartupFile(stored.Path, SessionState.KeptEncoding(stored, DiskStamp.Of(stored.Path)));
+            var saved = OpenStartupFile(stored.Path, stored);
             if (saved is not null)
             {
                 RestoreCaret(saved.View, stored.Caret);
