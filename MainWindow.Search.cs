@@ -168,9 +168,7 @@ public partial class MainWindow
     private void ShowFindInFiles()
     {
         string? folder = Active?.FilePath is { } path ? Path.GetDirectoryName(path) : null;
-        string? seed = ActiveEditor is { SelectionLength: > 0 } ed && !ed.SelectedText.Contains('\n')
-            ? ed.SelectedText
-            : null;
+        string? seed = ActiveEditor is { SelectionLength: > 0 } ed ? FindInFilesSeed(ed.SelectedText) : null;
 
         if (_findInFilesWindow is null || !_findInFilesWindow.IsLoaded)
         {
@@ -181,6 +179,10 @@ public partial class MainWindow
         _findInFilesWindow.Show();
         _findInFilesWindow.Activate();
     }
+
+    /// <summary>The selection Find in Files starts with, or null when it is empty or holds a line break, CR alone included, which no line found can hold.</summary>
+    internal static string? FindInFilesSeed(string selected) =>
+        selected.Length > 0 && selected.IndexOfAny(['\r', '\n']) < 0 ? selected : null;
 
     // Counts the searches started, so a slower earlier one does not show over a later one.
     private int _findInFilesRun;
