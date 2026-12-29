@@ -38,7 +38,7 @@ public class SaveYesTests : IDisposable
             yes.Undo(tab);
 
             Assert.Equal(read, tab.Disk);
-            Assert.Equal(read, Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs).Disk);
+            Assert.Equal(read!.WithoutTime(), Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs).Disk);
             Assert.Throws<FileChangedOnDiskException>(() => MainWindow.WriteTab([tab], tab, path, FileOps.Real));
             Assert.Equal("theirs, written later", File.ReadAllText(path));
         });
@@ -85,7 +85,7 @@ public class SaveYesTests : IDisposable
             Assert.False(tab.FileGone);
             var (_, look, now) = Assert.Single(MainWindow.RecheckFiles([tab]));
             Assert.Equal(CloseAsk.SaveOver, MainWindow.CloseQuestion(tab, look, now));
-            Assert.Equal("mine", Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs).Text);
+            Assert.Equal("mine", Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs).Text);
         });
     }
 
@@ -143,7 +143,7 @@ public class SaveYesTests : IDisposable
             Assert.Null(tab.Disk);
             Assert.Equal(CloseAsk.SaveOver, MainWindow.CloseQuestion(tab, look, now));
             Assert.Throws<FileChangedOnDiskException>(() => MainWindow.WriteTab([tab], tab, path, FileOps.Real));
-            var stored = Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs);
+            var stored = Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs);
             Assert.True(MainWindow.RestoredChanged(stored, new DocumentTab { FilePath = path }));
             Assert.Equal("theirs", File.ReadAllText(path));
         });
@@ -185,9 +185,9 @@ public class SaveYesTests : IDisposable
             // As the window holds the yes while the next question is open.
             tab.PendingYes = Yes(tab, Assert.Throws<FileChangedOnDiskException>(() => MainWindow.WriteTab([tab], tab, path, FileOps.Real)));
 
-            var stored = Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs);
+            var stored = Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs);
 
-            Assert.Equal(read, stored.Disk);
+            Assert.Equal(read!.WithoutTime(), stored.Disk);
             Assert.True(MainWindow.RestoredChanged(stored, new DocumentTab { FilePath = path }));
         });
     }
@@ -213,7 +213,7 @@ public class SaveYesTests : IDisposable
 
             Assert.True(tab.ChangedOnDisk);
             Assert.Null(tab.Disk);
-            var stored = Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs);
+            var stored = Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs);
             Assert.True(MainWindow.RestoredChanged(stored, new DocumentTab { FilePath = path }));
         });
     }

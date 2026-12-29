@@ -75,7 +75,7 @@ public class StartupMessageTests : IDisposable
             MainWindow.StartupMessage([], [carried.Path!], [], []));
 
         // In the next session, and from there in the start after it.
-        var session = MainWindow.CaptureSession([], 0, DateTime.UtcNow, [carried]);
+        var session = MainWindow.CaptureSession([], 0, [carried]);
         var next = Assert.Single(JsonSerializer.Deserialize<SessionSnapshot>(JsonSerializer.Serialize(session))!.Tabs);
         Assert.Null(next.Text);
 

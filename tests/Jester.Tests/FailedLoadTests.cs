@@ -38,7 +38,7 @@ public class FailedLoadTests : IDisposable
         first.Editor.Document.Insert(0, "more ");
 
         Assert.True(first.IsDirty);
-        Assert.Equal("more notes", MainWindow.CaptureSession([first, second], 0, DateTime.UtcNow).Tabs[0].Text);
+        Assert.Equal("more notes", MainWindow.CaptureSession([first, second], 0).Tabs[0].Text);
     });
 
     [Fact]
@@ -86,7 +86,7 @@ public class FailedLoadTests : IDisposable
         Assert.Throws<FileChangedOnDiskException>(() => MainWindow.WriteTab([tab], tab, path, FileOps.Real));
         string sessions = Path.Combine(_dir, "sessions");
         using (var store = new SessionStore(sessions))
-            Assert.True(store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow), store.NextSequence()));
+            Assert.True(store.Write(MainWindow.CaptureSession([tab], 0), store.NextSequence()));
         using var next = new SessionStore(sessions);
         var stored = Assert.Single(Assert.Single(next.ClaimOrphans()).Tabs);
         Assert.True(MainWindow.RestoredChanged(stored, new DocumentTab { FilePath = path }));
@@ -265,7 +265,7 @@ public class FailedLoadTests : IDisposable
 
             Assert.Equal("first draft", Assert.Single(opened).Editor.Text);
             Assert.Equal("notes.txt could not be opened, so its text is kept for the next start.", MainWindow.CarriedMessage(carried));
-            Assert.True(second.Write(MainWindow.CaptureSession(opened, 0, DateTime.UtcNow, carried), second.NextSequence()));
+            Assert.True(second.Write(MainWindow.CaptureSession(opened, 0, carried), second.NextSequence()));
             Assert.Single(Directory.GetFiles(sessions, "*.json"));
         }
 

@@ -39,7 +39,7 @@ public class FolderGoneTests : IDisposable
             var (_, look, now) = Assert.Single(MainWindow.RecheckFiles([tab]));
             Assert.Equal(DiskLook.Gone, look);
             Assert.True(tab.IsDirty);
-            Assert.Equal("the only copy", Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs).Text);
+            Assert.Equal("the only copy", Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs).Text);
 
             var ask = MainWindow.CloseQuestion(tab, look, now);
             Assert.Equal(CloseAsk.SaveAgain, ask);
@@ -177,7 +177,7 @@ public class FolderGoneTests : IDisposable
             var (_, away, _) = Assert.Single(MainWindow.RecheckFiles([tab]));
             Assert.Equal(DiskLook.Gone, away);
             Assert.True(tab.IsDirty);
-            Assert.Equal("words", Assert.Single(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow).Tabs).Text);
+            Assert.Equal("words", Assert.Single(MainWindow.CaptureSession([tab], 0).Tabs).Text);
 
             Directory.Move(folder + " old", folder);
             var (_, back, _) = Assert.Single(MainWindow.RecheckFiles([tab]));

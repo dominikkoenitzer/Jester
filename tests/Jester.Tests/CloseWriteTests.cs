@@ -157,7 +157,7 @@ public class CloseWriteTests : IDisposable
 
     private static SessionWrite First(SessionStore store, List<DocumentTab> docs)
     {
-        var write = store.Write(MainWindow.CaptureSession(docs, 0, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys);
+        var write = store.Write(MainWindow.CaptureSession(docs, 0, null, out var keys), store.NextSequence(), keys);
         Assert.True(write.Written);
         return write;
     }

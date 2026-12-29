@@ -193,11 +193,10 @@ public class FileEncodingTests : IDisposable
     public void AReopenedFileComesBackInTheSameEncodingAfterARestart(string kind)
     {
         string path = Write(Encoding.UTF8.GetBytes("Grüß"));
-        var (text, encoding) = MainWindow.ReadFile(path, MainWindow.ReopenEncoding(kind));
-        var stored = SessionState.Capture(path, "", isDirty: false, 0, encoding, DiskStamp.Of(path))!;
+        var (text, encoding) = MainWindow.ReadFile(path, MainWindow.ReopenEncoding(kind), out byte[] hash);
+        var stored = SessionState.Capture(path, "", isDirty: false, 0, encoding, DiskStamp.Of(path), hash)!;
 
-        var kept = SessionState.KeptEncoding(stored, DiskStamp.Of(path));
-        var (restored, restoredEncoding) = kept is null ? MainWindow.ReadFile(path) : MainWindow.ReadFile(path, kept);
+        var (restored, restoredEncoding) = MainWindow.ReadStored(path, stored, out _);
 
         Assert.NotEqual("Grüß", text);
         Assert.Equal(text, restored);

@@ -13,8 +13,8 @@ Jester is a plain-text notepad for 64-bit Windows 10 and 11. It is one file, `Je
 - Keeps every tab, saved or not, and brings it back on the next start, also after a crash or a Windows shutdown. Closing the window does not ask about unsaved tabs; it asks only when it cannot write them to disk. Closing a single tab with unsaved changes asks to save it.
 - Saves through a temporary file that then replaces the original, so a failed save never leaves a half-written file.
 - Finds and replaces in the current tab, and searches every file in a folder (Find in Files).
-- Exports the current tab to an A4 PDF.
-- Shows line numbers, highlights the current line, auto-indents and wraps words.
+- Exports the current tab to an A4 PDF. Every PDF has 1 January 2000 as its date, so it does not say when it was exported.
+- Shows line numbers, highlights the current line, auto-indents and wraps words. Without word wrap, a line of more than 9,600 characters is shown in rows of 1,000. That is only the view: the text gets no line breaks.
 - Reads files with a byte-order mark as UTF-8, UTF-16 or UTF-32. A file without one is read as UTF-8 when it is valid UTF-8, otherwise in the Windows ANSI code page, and it is saved back the same way.
 
 It has no syntax highlighting, no regular-expression or whole-word search, no spell check, and no printing (export a PDF and print that). It has a dark and a light theme, which follow the Windows app mode.
@@ -63,7 +63,7 @@ The menus open with Alt+F (File), Alt+E (Edit), Alt+O (Format) and Alt+V (View).
 ## Details that answer common questions
 
 - Find and Replace: a panel at the top right of the editor. Enter finds the next match, Shift+Enter the previous one; options are Match case and Wrap around. Replace All is one step that a single Undo takes back. F3 with no earlier search opens Find.
-- Find in Files: enter the text, a folder (it starts at the folder of the current file) and filters separated by semicolons or commas, for example `*.txt;*.md` (default `*.*`). Options are Match case and Include subfolders. It searches plain text line by line, skips hidden and system files, files over 4 MB and files with NUL characters, which are not text, and stops at 5,000 matches. Results appear in a panel above the status bar.
+- Find in Files: enter the text, a folder (it starts at the folder of the current file) and filters separated by semicolons or commas, for example `*.txt;*.md` (default `*.*`). Options are Match case and Include subfolders. It searches plain text line by line, skips hidden and system files, files over 4 MB and files with NUL characters, which are not text, and stops at 5,000 matches. Results appear in a panel above the status bar. There Ctrl+C copies the selected result and Delete takes it off the list; the file stays as it is.
 - Go To: a number past the last line goes to the last line.
 - Time/Date inserts the current time and date in the short time and short date formats of the Windows region settings, time first, for example `2:05 PM 3/7/2026` for English (United States) or `14:05 07.03.2026` for German (Switzerland).
 - Font and zoom apply to every tab. Font sizes from 1 to 512 points; zoom from 20% to 500% in steps of 10%.

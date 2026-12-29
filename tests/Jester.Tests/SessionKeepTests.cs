@@ -29,13 +29,13 @@ public class SessionKeepTests : IDisposable
         var tab = Untitled("keep me");
 
         long first = store.NextSequence();
-        writes.Take(first, store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var keys), first, keys));
+        writes.Take(first, store.Write(MainWindow.CaptureSession([tab], 0, null, out var keys), first, keys));
 
         Assert.True(writes.Failing);
         Assert.Equal("Unsaved tabs could not be kept for the next start, so Jester tries again.", MainWindow.SessionSentence(writes.Failing, []));
 
         long next = store.NextSequence();
-        writes.Take(next, store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out keys), next, keys));
+        writes.Take(next, store.Write(MainWindow.CaptureSession([tab], 0, null, out keys), next, keys));
 
         Assert.False(writes.Failing);
         Assert.Null(MainWindow.SessionSentence(writes.Failing, []));
@@ -50,7 +50,7 @@ public class SessionKeepTests : IDisposable
         var large = Untitled("far too large for it");
         var docs = new List<DocumentTab> { small, large };
 
-        var write = store.Write(MainWindow.CaptureSession(docs, 0, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys);
+        var write = store.Write(MainWindow.CaptureSession(docs, 0, null, out var keys), store.NextSequence(), keys);
 
         Assert.True(write.Written);
         Assert.Same(large, Assert.Single(write.LeftOut));
@@ -70,7 +70,7 @@ public class SessionKeepTests : IDisposable
         var small = Untitled("small");
         var large = Untitled("far too large for it");
 
-        var write = store.Write(MainWindow.CaptureSession([small, large], 0, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys);
+        var write = store.Write(MainWindow.CaptureSession([small, large], 0, null, out var keys), store.NextSequence(), keys);
 
         Assert.True(write.Written);
         Assert.Same(large, Assert.Single(write.LeftOut));
@@ -83,7 +83,7 @@ public class SessionKeepTests : IDisposable
         using var store = new SessionStore(_dir, new FullDisk());
         var tab = Untitled("text");
 
-        var write = store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys);
+        var write = store.Write(MainWindow.CaptureSession([tab], 0, null, out var keys), store.NextSequence(), keys);
 
         Assert.False(write.Written);
         Assert.Empty(write.LeftOut);
@@ -95,10 +95,10 @@ public class SessionKeepTests : IDisposable
         using var store = new SessionStore(_dir, new MoveFailsOnce());
         var writes = new SessionWrites();
         var tab = Untitled("older");
-        var olderSnapshot = MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var olderKeys);
+        var olderSnapshot = MainWindow.CaptureSession([tab], 0, null, out var olderKeys);
         long older = store.NextSequence();
         tab.Editor.Text = "newest";
-        var newerSnapshot = MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var newerKeys);
+        var newerSnapshot = MainWindow.CaptureSession([tab], 0, null, out var newerKeys);
         long newer = store.NextSequence();
 
         writes.Take(newer, store.Write(newerSnapshot, newer, newerKeys));
@@ -106,7 +106,7 @@ public class SessionKeepTests : IDisposable
 
         Assert.True(writes.Failing);
         long retry = store.NextSequence();
-        writes.Take(retry, store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var keys), retry, keys));
+        writes.Take(retry, store.Write(MainWindow.CaptureSession([tab], 0, null, out var keys), retry, keys));
         Assert.False(writes.Failing);
         Assert.Equal("newest", Assert.Single(Stored(store.Path)).Text);
     });
@@ -129,9 +129,9 @@ public class SessionKeepTests : IDisposable
         var other = Untitled("other");
         using (var store = new SessionStore(_dir, FileOps.Real, Limit(10)))
         {
-            Assert.True(store.Write(MainWindow.CaptureSession([tab, other], 1, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys).Written);
+            Assert.True(store.Write(MainWindow.CaptureSession([tab, other], 1, null, out var keys), store.NextSequence(), keys).Written);
             tab.Editor.Text = "v2, too large to keep";
-            var write = store.Write(MainWindow.CaptureSession([tab, other], 1, DateTime.UtcNow, null, out keys), store.NextSequence(), keys);
+            var write = store.Write(MainWindow.CaptureSession([tab, other], 1, null, out keys), store.NextSequence(), keys);
             Assert.Same(tab, Assert.Single(write.LeftOut));
             // A crash: nobody answered for the tab, and the window's locks go with it.
         }
@@ -153,7 +153,7 @@ public class SessionKeepTests : IDisposable
             var opened = Restored(second);
             opened[0].Editor.Text = "v2, too large to keep";
 
-            var write = second.Write(MainWindow.CaptureSession(opened, 1, DateTime.UtcNow, null, out var keys), second.NextSequence(), keys);
+            var write = second.Write(MainWindow.CaptureSession(opened, 1, null, out var keys), second.NextSequence(), keys);
 
             Assert.Same(opened[0], Assert.Single(write.LeftOut));
             // Its own session and the file of the tab left out; the taken-over one is gone.
@@ -175,16 +175,16 @@ public class SessionKeepTests : IDisposable
         using var second = new SessionStore(_dir, new KeptFilesFail(), Limit(10));
         var opened = Restored(second);
         opened[0].Editor.Text = "v2, too large to keep";
-        var write = second.Write(MainWindow.CaptureSession(opened, 1, DateTime.UtcNow, null, out var keys), second.NextSequence(), keys);
+        var write = second.Write(MainWindow.CaptureSession(opened, 1, null, out var keys), second.NextSequence(), keys);
 
         Assert.False(write.Written);
         Assert.True(File.Exists(taken));
         Assert.False(File.Exists(second.Path));
 
         opened[0].Editor.Text = "v1, again";
-        Assert.True(second.Write(MainWindow.CaptureSession(opened, 1, DateTime.UtcNow, null, out keys), second.NextSequence(), keys).Written);
+        Assert.True(second.Write(MainWindow.CaptureSession(opened, 1, null, out keys), second.NextSequence(), keys).Written);
         opened[0].Editor.Text = "v2, too large to keep";
-        Assert.False(second.Write(MainWindow.CaptureSession(opened, 1, DateTime.UtcNow, null, out keys), second.NextSequence(), keys).Written);
+        Assert.False(second.Write(MainWindow.CaptureSession(opened, 1, null, out keys), second.NextSequence(), keys).Written);
         Assert.Equal(new[] { "other", "v1, again" }, Stored(second.Path).Select(t => t.Text).Order());
     });
 
@@ -193,9 +193,9 @@ public class SessionKeepTests : IDisposable
     {
         var tab = Untitled("v1");
         var store = new SessionStore(_dir, FileOps.Real, Limit(10));
-        Assert.True(store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys).Written);
+        Assert.True(store.Write(MainWindow.CaptureSession([tab], 0, null, out var keys), store.NextSequence(), keys).Written);
         tab.Editor.Text = "v2, too large to keep";
-        Assert.Same(tab, Assert.Single(store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out keys), store.NextSequence(), keys).LeftOut));
+        Assert.Same(tab, Assert.Single(store.Write(MainWindow.CaptureSession([tab], 0, null, out keys), store.NextSequence(), keys).LeftOut));
         Assert.Equal(2, Directory.GetFiles(_dir, "*.json").Length);
 
         store.Answered([tab]);
@@ -209,12 +209,12 @@ public class SessionKeepTests : IDisposable
     {
         var tab = Untitled("v1");
         using var store = new SessionStore(_dir, FileOps.Real, Limit(10));
-        Assert.True(store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys).Written);
+        Assert.True(store.Write(MainWindow.CaptureSession([tab], 0, null, out var keys), store.NextSequence(), keys).Written);
         tab.Editor.Text = "v2, too large to keep";
-        store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out keys), store.NextSequence(), keys);
+        store.Write(MainWindow.CaptureSession([tab], 0, null, out keys), store.NextSequence(), keys);
         tab.Editor.Text = "v3";
 
-        Assert.Empty(store.Write(MainWindow.CaptureSession([tab], 0, DateTime.UtcNow, null, out keys), store.NextSequence(), keys).LeftOut);
+        Assert.Empty(store.Write(MainWindow.CaptureSession([tab], 0, null, out keys), store.NextSequence(), keys).LeftOut);
 
         Assert.Equal(store.Path, Assert.Single(Directory.GetFiles(_dir, "*.json")));
         Assert.Equal("v3", Assert.Single(Stored(store.Path)).Text);
@@ -235,9 +235,9 @@ public class SessionKeepTests : IDisposable
         var small = Untitled("small");
         using (var store = new SessionStore(_dir, FileOps.Real, total))
         {
-            store.Stored(carried, carried, DateTime.UtcNow.AddMinutes(-1));
+            store.Stored(carried, carried, 0);
 
-            var write = store.Write(MainWindow.CaptureSession([small], 0, DateTime.UtcNow, [carried], out var keys), store.NextSequence(), keys);
+            var write = store.Write(MainWindow.CaptureSession([small], 0, [carried], out var keys), store.NextSequence(), keys);
 
             Assert.Same(carried, Assert.Single(write.LeftOut));
             Assert.Empty(MainWindow.CloseAsks([small], write));
@@ -245,7 +245,7 @@ public class SessionKeepTests : IDisposable
             Assert.Equal("small", Assert.Single(Stored(store.Path)).Text);
             // Its own file holds it as it is, so the next write does not try it again.
             tries = 0;
-            Assert.Same(carried, Assert.Single(store.Write(MainWindow.CaptureSession([small], 0, DateTime.UtcNow, [carried], out keys), store.NextSequence(), keys).LeftOut));
+            Assert.Same(carried, Assert.Single(store.Write(MainWindow.CaptureSession([small], 0, [carried], out keys), store.NextSequence(), keys).LeftOut));
             Assert.Equal(0, tries);
         }
 
@@ -266,9 +266,9 @@ public class SessionKeepTests : IDisposable
         var docs = new System.Collections.ObjectModel.ObservableCollection<DocumentTab> { tab };
         using (var store = new SessionStore(Path.Combine(_dir, "sessions"), FileOps.Real, Limit(10)))
         {
-            Assert.True(store.Write(MainWindow.CaptureSession(docs, 0, DateTime.UtcNow, null, out var keys), store.NextSequence(), keys).Written);
+            Assert.True(store.Write(MainWindow.CaptureSession(docs, 0, null, out var keys), store.NextSequence(), keys).Written);
             tab.Editor.Text = "v2, too large to keep";
-            Assert.Same(tab, Assert.Single(store.Write(MainWindow.CaptureSession(docs, 0, DateTime.UtcNow, null, out keys), store.NextSequence(), keys).LeftOut));
+            Assert.Same(tab, Assert.Single(store.Write(MainWindow.CaptureSession(docs, 0, null, out keys), store.NextSequence(), keys).LeftOut));
             File.WriteAllText(path, "theirs");
             var (text, encoding) = MainWindow.ReadForReload(path, null, out byte[] hash);
             bool loading = false;
@@ -277,7 +277,7 @@ public class SessionKeepTests : IDisposable
             // As the window does once the reload moved the unsaved text.
             store.Moved(tab, docs[1], store.NextSequence());
 
-            var write = store.Write(MainWindow.CaptureSession(docs, 0, DateTime.UtcNow, null, out keys), store.NextSequence(), keys);
+            var write = store.Write(MainWindow.CaptureSession(docs, 0, null, out keys), store.NextSequence(), keys);
 
             Assert.Same(docs[1], Assert.Single(write.LeftOut));
             // A crash: nobody answered for the moved text.
@@ -299,9 +299,9 @@ public class SessionKeepTests : IDisposable
         tab.IsDirty = true;
         using (var second = new SessionStore(_dir, FileOps.Real, Limit(10)))
         {
-            Assert.True(second.Write(MainWindow.CaptureSession([tab], 0, now.AddMinutes(-2), null, out var keys), second.NextSequence(), keys).Written);
+            Assert.True(second.Write(MainWindow.CaptureSession([tab], 0, null, out var keys), second.NextSequence(), keys).Written);
             tab.Editor.Text = "newer, too large now";
-            Assert.Same(tab, Assert.Single(second.Write(MainWindow.CaptureSession([tab], 0, now.AddMinutes(-1), null, out keys), second.NextSequence(), keys).LeftOut));
+            Assert.Same(tab, Assert.Single(second.Write(MainWindow.CaptureSession([tab], 0, null, out keys), second.NextSequence(), keys).LeftOut));
         }
 
         using var third = new SessionStore(_dir);
@@ -331,7 +331,7 @@ public class SessionKeepTests : IDisposable
             bool loading = false;
             var tab = new DocumentTab();
             Assert.True(MainWindow.RestoreUnsaved(tab, stored, [], ref loading));
-            store.Stored(tab, stored, merged.SavedUtc);
+            store.Stored(tab, stored, merged.Order);
             opened.Add(tab);
         }
         return opened;

@@ -265,7 +265,7 @@ public partial class MainWindow
         }
         tab.FilePath = path;
         tab.Disk = DiskStamp.Of(path);
-        tab.Hash = HashOf(Encoded(text, tab.Encoding, replaceUnmappable));
+        tab.Hash = HashOfText(text, tab.Encoding, replaceUnmappable);
         tab.ChangedOnDisk = false;
         tab.FileGone = false;
         tab.IsDirty = false;
@@ -476,6 +476,24 @@ public partial class MainWindow
     /// <summary>A hash of a file's bytes, to tell later whether its content changed.</summary>
     internal static byte[] HashOf(ReadOnlySpan<byte> bytes) => SHA256.HashData(bytes);
 
+    /// <summary>The hash of the bytes a save writes for the text, encoded a piece at a time so no whole-text array is needed.</summary>
+    internal static byte[] HashOfText(string text, Encoding encoding, bool replaceUnmappable = false)
+    {
+        const int Piece = 1 << 16;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(encoding.GetPreamble());
+        var encoder = (replaceUnmappable ? encoding : Strict(encoding)).GetEncoder();
+        var bytes = new byte[encoding.GetMaxByteCount(Piece)];
+        for (int at = 0; at < text.Length; at += Piece)
+        {
+            int length = Math.Min(Piece, text.Length - at);
+            // The encoder keeps half a surrogate pair for the next piece; the last one flushes it.
+            int count = encoder.GetBytes(text.AsSpan(at, length), bytes, flush: at + length == text.Length);
+            hash.AppendData(bytes, 0, count);
+        }
+        return hash.GetHashAndReset();
+    }
+
     // The bytes a save writes for the text: the mark, then the text; a character the encoding lacks throws unless replaced.
     private static byte[] Encoded(string text, Encoding encoding, bool replaceUnmappable = false) =>
         [.. encoding.GetPreamble(), .. (replaceUnmappable ? encoding : Strict(encoding)).GetBytes(text)];
@@ -484,11 +502,15 @@ public partial class MainWindow
     private static string? UneditedText(DocumentTab tab) => !tab.IsDirty || tab.FileGone ? tab.Editor.Text : null;
 
     // What a missing file means, by its folder and the drive or share it is really on. For a link, the file it leads to.
+    // One that is there but may not be looked at tells nothing.
     private static DiskLook MissingLook(string path, FileOps files)
     {
         try
         {
-            string real = FileIdentity.RealFolder(Path.GetDirectoryName(FileIdentity.Target(path))!);
+            string target = FileIdentity.Target(path);
+            if (!File.Exists(target) && !FileIdentity.IsMissing(target))
+                return DiskLook.Unknown;
+            string real = FileIdentity.RealFolder(Path.GetDirectoryName(target)!);
             bool folder = files.FolderExists(real);
             return MissingLook(folder, folder || files.FolderExists(Path.GetPathRoot(real)!));
         }
@@ -1295,7 +1317,8 @@ public partial class MainWindow
         if (sender is not MenuItem { Tag: string path })
             return;
 
-        if (File.Exists(path))
+        // One that is there but cannot be opened stays in the list, and opening it says why.
+        if (!FileIdentity.IsMissing(path))
         {
             OpenFile(path);
         }

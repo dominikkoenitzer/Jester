@@ -1,8 +1,10 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
 
@@ -166,9 +168,7 @@ public partial class MainWindow
     private void ShowFindInFiles()
     {
         string? folder = Active?.FilePath is { } path ? Path.GetDirectoryName(path) : null;
-        string? seed = ActiveEditor is { SelectionLength: > 0 } ed && !ed.SelectedText.Contains('\n')
-            ? ed.SelectedText
-            : null;
+        string? seed = ActiveEditor is { SelectionLength: > 0 } ed ? FindInFilesSeed(ed.SelectedText) : null;
 
         if (_findInFilesWindow is null || !_findInFilesWindow.IsLoaded)
         {
@@ -179,6 +179,10 @@ public partial class MainWindow
         _findInFilesWindow.Show();
         _findInFilesWindow.Activate();
     }
+
+    /// <summary>The selection Find in Files starts with, or null when it is empty or holds a line break, CR alone included, which no line found can hold.</summary>
+    internal static string? FindInFilesSeed(string selected) =>
+        selected.Length > 0 && selected.IndexOfAny(['\r', '\n']) < 0 ? selected : null;
 
     // Counts the searches started, so a slower earlier one does not show over a later one.
     private int _findInFilesRun;
@@ -206,7 +210,7 @@ public partial class MainWindow
             if (run != _findInFilesRun)
                 return;
 
-            FindResultsList.ItemsSource = results;
+            FindResultsList.ItemsSource = new ObservableCollection<FindResult>(results);
             int files = results.Select(r => r.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             FindResultsHeader.Text = results.Count == 0
                 ? $"No matches for \"{search}\""
@@ -402,6 +406,70 @@ public partial class MainWindow
         FindResultsPanel.Visibility = Visibility.Collapsed;
         if (hadFocus)
             ActiveEditor?.Focus();
+    }
+
+    private void CopyText(string text)
+    {
+        if (ClipboardAccess.BecomesFree(new WindowInteropHelper(this).Handle))
+            Clipboard.SetText(text);
+        else
+            ShowNotice(ClipboardAccess.BusyMessage);
+    }
+
+    /// <summary>
+    /// Gives the results panel its own Copy and Delete, which take the selected row; the other editing commands do
+    /// nothing there. Without this the window's would run, on the text of the open tab.
+    /// </summary>
+    internal static void BindFindResults(UIElement panel, ListBox list, Action<string> copy)
+    {
+        void Bind(ICommand command, Action<FindResult> run) => panel.CommandBindings.Add(new CommandBinding(command,
+            (_, e) =>
+            {
+                e.Handled = true;
+                if (list.SelectedItem is FindResult result)
+                    run(result);
+            },
+            // Handled when there is no row too, or the question would go on to the window, which says yes.
+            (_, e) =>
+            {
+                e.Handled = true;
+                e.CanExecute = list.SelectedItem is FindResult;
+            }));
+
+        Bind(ApplicationCommands.Copy, result => copy(result.ToString()));
+        Bind(ApplicationCommands.Delete, _ => RemoveSelectedResult(list));
+
+        foreach (var command in new[] { ApplicationCommands.Cut, ApplicationCommands.Paste, ApplicationCommands.Undo,
+                     ApplicationCommands.Redo, ApplicationCommands.SelectAll })
+            panel.CommandBindings.Add(new CommandBinding(command, (_, e) => e.Handled = true, (_, e) =>
+            {
+                e.Handled = true;
+                e.CanExecute = false;
+            }));
+    }
+
+    // Only the row goes, never the file. The next row is selected, so the key can be pressed again.
+    private static void RemoveSelectedResult(ListBox list)
+    {
+        int at = list.SelectedIndex;
+        if (at < 0 || list.ItemsSource is not ObservableCollection<FindResult> rows)
+            return;
+
+        // The row leaves with the focus it holds, and the next key would go to the window. The list keeps it instead.
+        if (list.IsKeyboardFocusWithin)
+            list.Focus();
+        rows.RemoveAt(at);
+        if (rows.Count == 0)
+            return;
+
+        list.SelectedIndex = Math.Min(at, rows.Count - 1);
+        list.ScrollIntoView(list.SelectedItem);
+        // As after a search, focus on the row itself lets the arrows move from there.
+        list.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (list.IsKeyboardFocusWithin && list.ItemContainerGenerator.ContainerFromIndex(list.SelectedIndex) is ListBoxItem item)
+                item.Focus();
+        });
     }
 
     // ------------------------------------------------------------------- Go To

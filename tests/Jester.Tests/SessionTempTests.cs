@@ -240,10 +240,10 @@ public class SessionTempTests : IDisposable
         large.IsDirty = true;
         using var store = new SessionStore(_dir, FileOps.Real, limit);
         long first = store.NextSequence();
-        Assert.True(store.Write(MainWindow.CaptureSession([small, large], 0, DateTime.UtcNow, null, out var keys), first, keys).Written);
+        Assert.True(store.Write(MainWindow.CaptureSession([small, large], 0, null, out var keys), first, keys).Written);
         large.Editor.Text = "v2, too large to keep";
         long second = store.NextSequence();
-        Assert.Same(large, Assert.Single(store.Write(MainWindow.CaptureSession([small, large], 0, DateTime.UtcNow, null, out keys), second, keys).LeftOut));
+        Assert.Same(large, Assert.Single(store.Write(MainWindow.CaptureSession([small, large], 0, null, out keys), second, keys).LeftOut));
 
         var written = JsonSerializer.Deserialize<SessionSnapshot>(File.ReadAllText(store.Path))!;
         Assert.Equal(second, written.Sequence);

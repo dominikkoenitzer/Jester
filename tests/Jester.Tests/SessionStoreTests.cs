@@ -245,7 +245,7 @@ public class SessionStoreTests : IDisposable
     }
 
     [Fact]
-    public void KeepsTheDiskStamp()
+    public void KeepsTheLengthOfTheDiskStampButNotItsTime()
     {
         var stamp = new DiskStamp(638_000_000_000_000_000, 42);
         using (var first = new SessionStore(_dir))
@@ -258,7 +258,7 @@ public class SessionStoreTests : IDisposable
 
         using var second = new SessionStore(_dir);
 
-        Assert.Equal(stamp, second.ClaimOrphans().Single().Tabs.Single().Disk);
+        Assert.Equal(stamp.WithoutTime(), second.ClaimOrphans().Single().Tabs.Single().Disk);
     }
 
     [Fact]

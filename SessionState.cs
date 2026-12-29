@@ -4,9 +4,14 @@ using System.Text.Json.Serialization;
 
 namespace Jester;
 
-/// <summary>When and how big a file was on disk, to tell later whether it changed.</summary>
-internal sealed record DiskStamp(long LastWriteUtcTicks, long Length)
+/// <summary>When and how big a file was on disk, to tell later whether it changed. The time is kept in memory only: a session
+/// holds the length and a hash of the content instead, and one with a time is from an older Jester. 0 stands for no time.</summary>
+internal sealed record DiskStamp(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long LastWriteUtcTicks, long Length)
 {
+    /// <summary>The stamp as a session keeps it. It equals no stamp taken from a file, so the content is compared.</summary>
+    public DiskStamp WithoutTime() => this with { LastWriteUtcTicks = 0 };
+
     /// <summary>The file's stamp now, or null when it is missing or unreadable. A symbolic link gives
     /// the stamp of the file it leads to, so that a change of that file is seen.</summary>
     public static DiskStamp? Of(string path)
@@ -26,7 +31,7 @@ internal sealed record DiskStamp(long LastWriteUtcTicks, long Length)
 /// <summary>
 /// One tab as the session keeps it. A saved file is only its path, read back from
 /// disk on start. A tab with unsaved edits keeps its text, so nothing typed is lost
-/// between runs, plus the stamp of the file it was edited against.
+/// between runs. Both keep the length and a hash of the file as it was last read or saved.
 /// </summary>
 internal sealed class SessionTab
 {
@@ -40,7 +45,7 @@ internal sealed class SessionTab
     public bool Bom { get; set; }
     public DiskStamp? Disk { get; set; }
 
-    /// <summary>A hash of the file's bytes the edits were made against; missing in older sessions.</summary>
+    /// <summary>A hash of the file's bytes last read or saved, which any edits were made against; missing in older sessions.</summary>
     public byte[]? Hash { get; set; }
 
     /// <summary>A saved file that was missing at a start while its folder and drive did not answer, carried on since and named
@@ -49,6 +54,24 @@ internal sealed class SessionTab
     public bool Unreached { get; set; }
 
     public bool IsDirty => Text is not null;
+
+    /// <summary>The tab as it is written: one carried on from an older session loses the time that one held.</summary>
+    public SessionTab WithoutTime()
+    {
+        if (Disk is null || Disk.LastWriteUtcTicks == 0)
+            return this;
+        return new SessionTab
+        {
+            Path = Path,
+            Text = Text,
+            Caret = Caret,
+            CodePage = CodePage,
+            Bom = Bom,
+            Disk = Disk.WithoutTime(),
+            Hash = Hash,
+            Unreached = Unreached,
+        };
+    }
 }
 
 /// <summary>Every tab of one window, in order, and which one was active.</summary>
@@ -60,7 +83,13 @@ internal sealed class SessionSnapshot : IJsonOnDeserialized
     /// <summary>The form of the session file, written first, so that it is read before the rest.</summary>
     public int Format { get; set; } = CurrentFormat;
 
+    /// <summary>When an older Jester wrote the session; read to put such sessions in order, and never written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public DateTime SavedUtc { get; set; }
+
+    /// <summary>The place of this write among those of all windows: the session with the highest was written last. 0 in an
+    /// older session, which comes before any with a place.</summary>
+    public long Order { get; set; }
 
     /// <summary>The number of the write that made this file; of two files of one id the higher is the newer. 0 in an older session.</summary>
     public long Sequence { get; set; }
@@ -110,14 +139,14 @@ internal static class SessionState
             Caret = keepText ? Math.Clamp(caret, 0, text.Length) : caret,
             CodePage = codePage,
             Bom = bom,
-            Disk = path is null ? null : disk,
-            Hash = path is not null && keepText ? hash : null,
+            Disk = path is null ? null : disk?.WithoutTime(),
+            Hash = path is null ? null : hash,
         };
     }
 
     /// <summary>A snapshot of the given tabs; the active index counts only the tabs kept. Carried stored tabs stand first, so
     /// that Merge gives a file's name to the edits typed since, and are not the active tab while the window has one.</summary>
-    public static SessionSnapshot Snapshot(IReadOnlyList<SessionTab?> tabs, int selectedIndex, DateTime savedUtc,
+    public static SessionSnapshot Snapshot(IReadOnlyList<SessionTab?> tabs, int selectedIndex,
         IReadOnlyList<SessionTab>? carried = null)
     {
         var kept = new List<SessionTab>();
@@ -133,7 +162,6 @@ internal static class SessionState
         return new SessionSnapshot
         {
             Format = SessionSnapshot.CurrentFormat,
-            SavedUtc = savedUtc,
             ActiveTab = lead + Math.Clamp(active, 0, Math.Max(0, kept.Count - 1)),
             Tabs = [.. carried ?? [], .. kept],
         };
@@ -148,7 +176,7 @@ internal static class SessionState
     /// </summary>
     public static SessionSnapshot Merge(IEnumerable<SessionSnapshot> snapshots)
     {
-        var ordered = snapshots.OrderBy(s => s.SavedUtc).ToList();
+        var ordered = snapshots.OrderBy(s => s.Order).ThenBy(s => s.SavedUtc).ToList();
         var newest = ordered.Count > 0 ? ordered[^1] : null;
 
         // The newest unsaved edits for each file, which keep the file's path.
@@ -157,7 +185,7 @@ internal static class SessionState
             if (tab.Path is not null && tab.IsDirty)
                 newestEdit[tab.Path] = tab;
 
-        var merged = new SessionSnapshot { SavedUtc = newest?.SavedUtc ?? default };
+        var merged = new SessionSnapshot { Order = newest?.Order ?? 0, SavedUtc = newest?.SavedUtc ?? default };
         var byPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var snapshot in ordered)
         {
@@ -208,9 +236,11 @@ internal static class SessionState
         tab.Path is not null && tab.IsDirty && tab.Disk != now;
 
     /// <summary>The encoding to read a saved file in on start, or null to detect it afresh. A
-    /// file reopened in another encoding keeps it for as long as the file is unchanged on disk.</summary>
+    /// file reopened in another encoding keeps it for as long as the file is unchanged on disk. Without a time, the
+    /// length only says that it may be: the hash of the content has the last word once it is read.</summary>
     public static Encoding? KeptEncoding(SessionTab tab, DiskStamp? now) =>
-        tab.Path is not null && !tab.IsDirty && tab.Disk is not null && tab.Disk == now
+        tab.Path is not null && !tab.IsDirty && tab.Disk is { } kept && now is not null
+            && (kept == now || (kept.LastWriteUtcTicks == 0 && kept.Length == now.Length && tab.Hash is not null))
             ? ToEncoding(tab.CodePage, tab.Bom)
             : null;
 

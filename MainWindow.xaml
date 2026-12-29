@@ -133,6 +133,7 @@
                             AutomationProperties.Name="Close" Click="CloseFindResults_Click" />
                 </Grid>
                 <ListBox x:Name="FindResultsList" BorderThickness="0" Background="Transparent" Padding="8,0,8,6"
+                         AutomationProperties.LabeledBy="{Binding ElementName=FindResultsHeader}"
                          ScrollViewer.HorizontalScrollBarVisibility="Auto"
                          MouseDoubleClick="FindResults_DoubleClick" KeyDown="FindResults_KeyDown">
                     <ListBox.ItemTemplate>

@@ -69,7 +69,7 @@ internal sealed class AppSettings
     {
         try
         {
-            if (File.Exists(path))
+            if (!FileIdentity.IsMissing(path))
             {
                 string json;
                 try
@@ -210,17 +210,32 @@ internal sealed class AppSettings
         return merged.ToJsonString(writing);
     }
 
-    // The settings file as it stands now, or none when it is missing or not readable as an object.
+    // The settings file as it stands now, or none when it is missing or no object. One that is there but cannot be opened
+    // throws, so that the save stops and leaves it as it is.
     private static JsonObject? OnDisk(string path)
     {
+        if (FileIdentity.IsMissing(path) || ReadPatiently(path) is not { } json)
+            return null;
         try
         {
-            var fields = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject : null;
+            var fields = JsonNode.Parse(json) as JsonObject;
             // The fields are only read when first asked for, and one named twice throws then.
             _ = fields?.Count;
             return fields;
         }
         catch { return null; }
+    }
+
+    // Another window or a scanner may hold the file for a moment, and the save as the window closes has no next one, so
+    // the read is tried again for about 300 ms before it throws. Null when the file went meanwhile.
+    private static string? ReadPatiently(string path)
+    {
+        for (int tries = 1; ; tries++)
+        {
+            try { return File.ReadAllText(path); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return null; }
+            catch (Exception ex) when (tries < 7 && ex is IOException or UnauthorizedAccessException) { Thread.Sleep(50); }
+        }
     }
 
     // This window's list first, then what only the other one added. A file this window knew stays out once

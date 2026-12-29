@@ -21,8 +21,8 @@ public partial class MainWindow
     private readonly SessionWrites _writes = new();
     private DispatcherTimer? _sessionRetry;
     private string? _sessionSentence;
-    // When the newest of the sessions taken over was written.
-    private DateTime _restoredUtc;
+    // The place of the newest of the sessions taken over among all writes.
+    private long _restoredOrder;
 
     /// <summary>Stops writing once the window is gone; the last write was on closing.</summary>
     private void CloseSession()
@@ -40,7 +40,7 @@ public partial class MainWindow
     {
         // A file carried while its drive did not answer goes once it is open in the window.
         _unreached.RemoveAll(entry => _docs.Any(d => string.Equals(d.FilePath, entry.Path, StringComparison.OrdinalIgnoreCase)));
-        return CaptureSession(_docs, Tabs.SelectedIndex, DateTime.UtcNow, [.. _carried, .. _unreached], out keys, _answers.Declined);
+        return CaptureSession(_docs, Tabs.SelectedIndex, [.. _carried, .. _unreached], out keys, _answers.Declined);
     }
 
     // Saved files of the last session that were missing while their folder and drive did not answer, carried in every session.
@@ -56,19 +56,19 @@ public partial class MainWindow
     private readonly CloseAnswers _answers = new();
 
     /// <summary>The session of the given tabs, as it is written, after the <paramref name="carried"/> stored tabs.</summary>
-    internal static SessionSnapshot CaptureSession(IReadOnlyList<DocumentTab> docs, int selectedIndex, DateTime savedUtc,
-        IReadOnlyList<SessionTab>? carried = null) => CaptureSession(docs, selectedIndex, savedUtc, carried, out _);
+    internal static SessionSnapshot CaptureSession(IReadOnlyList<DocumentTab> docs, int selectedIndex,
+        IReadOnlyList<SessionTab>? carried = null) => CaptureSession(docs, selectedIndex, carried, out _);
 
     /// <summary>As the other, with a key for each stored tab: the window's tab, or the carried stored tab itself. A tab in
     /// <paramref name="declined"/>, answered No at closing, is kept without its unsaved text: as a saved file, unless the
     /// question was about a file gone from the disk, and an Untitled one not at all.</summary>
-    internal static SessionSnapshot CaptureSession(IReadOnlyList<DocumentTab> docs, int selectedIndex, DateTime savedUtc,
+    internal static SessionSnapshot CaptureSession(IReadOnlyList<DocumentTab> docs, int selectedIndex,
         IReadOnlyList<SessionTab>? carried, out List<object> keys, IReadOnlyDictionary<DocumentTab, CloseAsk>? declined = null)
     {
         var tabs = docs.Select(d => declined is not null && declined.TryGetValue(d, out var ask)
             // Without the stamp its encoding is found afresh, as one chosen in the Format menu is an unsaved edit too.
             ? (d.FilePath is null || ask == CloseAsk.SaveAgain ? null
-                : SessionState.Capture(d.FilePath, "", false, d.Editor.CaretOffset, d.Encoding, d.EncodingChosen ? d.Disk : null))
+                : SessionState.Capture(d.FilePath, "", false, d.Editor.CaretOffset, d.Encoding, d.EncodingChosen ? d.Disk : null, d.EncodingChosen ? d.Hash : null))
             : SessionState.Capture(
                 d.FilePath,
                 // A saved file is kept as its path, so its text is not copied out at all. An
@@ -81,7 +81,7 @@ public partial class MainWindow
                 d.PendingYes is { } yes ? yes.Before.Disk : d.Disk,
                 d.Hash)).ToList();
         keys = [.. carried ?? [], .. docs.Where((_, i) => tabs[i] is not null)];
-        return SessionState.Snapshot(tabs, selectedIndex, savedUtc, carried);
+        return SessionState.Snapshot(tabs, selectedIndex, carried);
     }
 
     /// <summary>Before the last session is written: a clean tab whose file is gone becomes unsaved,
@@ -209,7 +209,7 @@ public partial class MainWindow
         if (given.Any(g => g.Answer != CloseAnswer.Nothing))
         {
             // A failed write closes all the same: every tab it would have held was answered for, is in the first one, or stays in a file kept whole.
-            var snapshot = CaptureSession(docs, selectedIndex, DateTime.UtcNow, carried, out var keys, answers.Declined);
+            var snapshot = CaptureSession(docs, selectedIndex, carried, out var keys, answers.Declined);
             long sequence = session.NextSequence();
             var second = session.Write(snapshot, sequence, keys);
             if (!second.Written)
@@ -224,7 +224,7 @@ public partial class MainWindow
     private int RestoreStoredTabs(List<SessionSnapshot> claimed)
     {
         var session = SessionState.Merge(claimed);
-        _restoredUtc = session.SavedUtc;
+        _restoredOrder = session.Order;
         var opened = session.Tabs.Select(RestoreTab).ToList();
 
         var changed = _docs.Where(d => d.ChangedOnDisk).Select(d => d.FilePath!).ToList();
@@ -242,7 +242,7 @@ public partial class MainWindow
         {
             if (stored.Path is null)
                 return false;
-            var saved = OpenStartupFile(stored.Path, SessionState.KeptEncoding(stored, DiskStamp.Of(stored.Path)));
+            var saved = OpenStartupFile(stored.Path, stored);
             if (saved is not null)
             {
                 RestoreCaret(saved.View, stored.Caret);
@@ -256,10 +256,10 @@ public partial class MainWindow
         if (!RestoreUnsaved(tab, stored, _carried, ref _isLoadingFile))
         {
             _docs.Remove(tab);
-            _session.Stored(stored, stored, _restoredUtc);
+            _session.Stored(stored, stored, _restoredOrder);
             return false;
         }
-        _session.Stored(tab, stored, _restoredUtc);
+        _session.Stored(tab, stored, _restoredOrder);
         RestoreCaret(tab.View, stored.Caret);
         return true;
     }
@@ -305,7 +305,7 @@ public partial class MainWindow
     /// its drive or share answers, and then named the first time only; else named and dropped.</summary>
     internal static (SessionTab? Carried, bool Named) NotOpened(SessionTab stored, bool missing, DiskLook look) =>
         missing && look == DiskLook.Unknown
-            ? (new SessionTab { Path = stored.Path, Caret = stored.Caret, CodePage = stored.CodePage, Bom = stored.Bom, Disk = stored.Disk, Unreached = true },
+            ? (new SessionTab { Path = stored.Path, Caret = stored.Caret, CodePage = stored.CodePage, Bom = stored.Bom, Disk = stored.Disk, Hash = stored.Hash, Unreached = true },
                 !stored.Unreached)
             : (null, true);
 
@@ -347,8 +347,8 @@ public partial class MainWindow
         };
     }
 
-    /// <summary>Whether the file of restored unsaved edits changed on disk since they began. When only its
-    /// time changed, the hash of its bytes tells, and the tab takes the new stamp.</summary>
+    /// <summary>Whether the file of restored unsaved edits changed on disk since they began. The session holds no time, so
+    /// the hash of its bytes tells unless its length does, and the tab takes the new stamp.</summary>
     internal static bool RestoredChanged(SessionTab stored, DocumentTab tab)
     {
         var (look, now) = LookAt(stored.Path!, stored.Disk, null, tab.Encoding, stored.Hash);
@@ -356,7 +356,23 @@ public partial class MainWindow
         if (look != DiskLook.Same)
             return SessionState.ChangedOnDisk(stored, now) || stored.Disk is null;
         tab.Disk = now;
+        // An older session told by the time and may have no hash. The next one holds no time, so the hash is taken now.
+        tab.Hash ??= HashAt(stored.Path!, now);
         return false;
+    }
+
+    // The hash of the file while it still has the stamp, or null.
+    private static byte[]? HashAt(string path, DiskStamp? stamp)
+    {
+        try
+        {
+            byte[] hash = HashOf(ReadAllBytes(path));
+            return DiskStamp.Of(path) == stamp ? hash : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     // A saved file of the last session that could not be opened is carried on while it is missing and its drive or share does not
