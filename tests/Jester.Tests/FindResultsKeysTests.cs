@@ -7,8 +7,8 @@ using Xunit;
 namespace Jester.Tests;
 
 /// <summary>
-/// Copy and Delete with the keyboard in the Find in Files results belong to the results. The window has both
-/// commands too, for the text of the open tab, and must not get them from there.
+/// Copy, Delete, Cut and Paste with the keyboard in the Find in Files results belong to the results. The window has
+/// these commands too, for the text of the open tab, and must not get them from there.
 /// </summary>
 public class FindResultsKeysTests
 {
@@ -59,6 +59,24 @@ public class FindResultsKeysTests
         }
     });
 
+    [Fact]
+    public void CutAndPasteDoNothingThere() => StaThread.Run(() =>
+    {
+        foreach (var command in new[] { ApplicationCommands.Cut, ApplicationCommands.Paste })
+        {
+            var results = new Results("one", "two");
+            results.List.SelectedIndex = 1;
+
+            Assert.False(command.CanExecute(null, results.List));
+            command.Execute(null, results.List);
+
+            Assert.Equal(2, results.Rows.Count);
+            Assert.Null(results.Copied);
+            Assert.Equal(0, results.ReachedTheWindow);
+            Assert.False(command.CanExecute(null, new Results().List));
+        }
+    });
+
     // The results panel inside a stand-in for the window, whose own commands only count that they were reached.
     private sealed class Results
     {
@@ -74,7 +92,7 @@ public class FindResultsKeysTests
             List.ItemsSource = Rows;
             var panel = new Border { Child = List };
             var window = new Border { Child = panel };
-            foreach (var command in new[] { ApplicationCommands.Copy, ApplicationCommands.Delete })
+            foreach (var command in new[] { ApplicationCommands.Copy, ApplicationCommands.Delete, ApplicationCommands.Cut, ApplicationCommands.Paste })
                 window.CommandBindings.Add(new CommandBinding(command, (_, _) => ReachedTheWindow++));
             MainWindow.BindFindResults(panel, List, text => Copied = text);
         }
