@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -260,14 +261,49 @@ public partial class MainWindow : ThemedWindow
         }
     }
 
-    private static bool IsOnScreen(double left, double top)
+    private static bool IsOnScreen(double left, double top) => WindowPlace.IsOnScreen(left, top, Screens());
+
+    // Each screen in the units of SystemParameters, or the rectangle around all of them when they cannot be listed.
+    private static List<WindowPlace.Screen> Screens()
     {
-        double minX = SystemParameters.VirtualScreenLeft;
-        double minY = SystemParameters.VirtualScreenTop;
-        double maxX = minX + SystemParameters.VirtualScreenWidth;
-        double maxY = minY + SystemParameters.VirtualScreenHeight;
-        return left >= minX - 50 && top >= minY - 50 && left <= maxX - 100 && top <= maxY - 100;
+        double left = SystemParameters.VirtualScreenLeft, top = SystemParameters.VirtualScreenTop;
+        double width = SystemParameters.VirtualScreenWidth, height = SystemParameters.VirtualScreenHeight;
+        var screens = new List<WindowPlace.Screen>();
+        try
+        {
+            int pixelLeft = GetSystemMetrics(SM_XVIRTUALSCREEN), pixelTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            int pixelWidth = GetSystemMetrics(SM_CXVIRTUALSCREEN), pixelHeight = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            if (pixelWidth > 0 && pixelHeight > 0)
+            {
+                double scaleX = width / pixelWidth, scaleY = height / pixelHeight;
+                EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr dc, ref MonitorRect r, IntPtr data) =>
+                {
+                    screens.Add(new WindowPlace.Screen(left + (r.Left - pixelLeft) * scaleX, top + (r.Top - pixelTop) * scaleY,
+                        left + (r.Right - pixelLeft) * scaleX, top + (r.Bottom - pixelTop) * scaleY));
+                    return true;
+                }, IntPtr.Zero);
+            }
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        {
+            screens.Clear();
+        }
+        return screens.Count > 0 ? screens : [new WindowPlace.Screen(left, top, left + width, top + height)];
     }
+
+    private const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorRect { public int Left; public int Top; public int Right; public int Bottom; }
+
+    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr dc, ref MonitorRect rect, IntPtr data);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 
     private void RestoreSession()
     {
@@ -563,5 +599,22 @@ public partial class MainWindow : ThemedWindow
 
         SaveSettings();
         _findInFilesWindow?.Close();
+    }
+}
+
+/// <summary>Where a window may come back, without a window.</summary>
+internal static class WindowPlace
+{
+    internal readonly record struct Screen(double Left, double Top, double Right, double Bottom);
+
+    /// <summary>Whether a window whose upper left corner is here can be seen and taken by its title bar: the square from 50
+    /// to 100 past the corner lies on the screens together. The rectangle around screens of different size has corners none shows.</summary>
+    internal static bool IsOnScreen(double left, double top, IReadOnlyCollection<Screen> screens)
+    {
+        double x1 = left + 50, y1 = top + 50, x2 = left + 100, y2 = top + 100;
+        // Screens do not overlap, so the parts of the square each one shows add up to the whole when it is shown.
+        double shown = screens.Sum(s => Math.Max(0, Math.Min(x2, s.Right) - Math.Max(x1, s.Left))
+            * Math.Max(0, Math.Min(y2, s.Bottom) - Math.Max(y1, s.Top)));
+        return shown >= 50 * 50 - 1e-6;
     }
 }
