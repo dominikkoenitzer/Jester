@@ -273,7 +273,7 @@
     {
       "q": "What happens to unsaved tabs if I close Jester or it crashes?",
       "a": [
-        "They come back with their text the next time you start it. Jester keeps unsaved and Untitled tabs as you type, so closing never asks you to save them."
+        "They come back with their text the next time you start it. Jester keeps unsaved and Untitled tabs as you type, so closing the window asks only about text it cannot keep."
       ]
     }
   ],
