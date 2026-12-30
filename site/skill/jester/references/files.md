@@ -109,11 +109,13 @@ Each `<id>.json` is compact JSON:
 
 Empty Untitled tabs are not stored.
 
-Never delete or edit a session while its `.lock` file exists. To read unsaved text without starting Jester, this PowerShell command lists every unsaved tab:
+Never delete or edit a session while its `.lock` file exists. To read unsaved text without starting Jester, this PowerShell command lists the unsaved tabs of every `<id>.json`:
 
 ```powershell
 Get-ChildItem "$env:APPDATA\Jester\sessions\*.json" | ForEach-Object { (Get-Content $_ -Raw | ConvertFrom-Json).Tabs | Where-Object { $null -ne $_.Text } | Select-Object Path, Text }
 ```
+
+It does not read `<id>.json.<random>.tmp` or any file ending in `.unreadable`, which after a crash can hold the newest text, so open those as text too.
 
 ## crash.log
 
