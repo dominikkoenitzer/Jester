@@ -319,6 +319,8 @@ public partial class MainWindow : ThemedWindow
         foreach (string path in StartupFiles(openFiles, commandLineFiles).Skip(openFiles.Count))
             if (TabsOnFile(_docs, path).Count == 0)
                 OpenStartupFile(path, fromSession: false);
+        foreach (string path in RecentAtStart(commandLineFiles, path => TabsOnFile(_docs, path).Count > 0))
+            AddRecentFile(path);
         // The questions of the start come once the window is up, one after the other.
         Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, StartupQuestions);
 
@@ -433,6 +435,10 @@ public partial class MainWindow : ThemedWindow
         return null;
     }
 
+    /// <summary>The files named on the command line that have a tab, in the order named, which Open Recent lists as files opened later.</summary>
+    internal static List<string> RecentAtStart(IReadOnlyList<string> commandLine, Func<string, bool> hasTab) =>
+        StartupFiles([], commandLine).Where(hasTab).ToList();
+
     /// <summary>Asks about each file named on the command line that does not look like text, and only then
     /// opens its tab. With a no, the tab that was active stays active.</summary>
     private void AskAboutStartupFiles()
@@ -453,6 +459,7 @@ public partial class MainWindow : ThemedWindow
             }
             AfterFill(target);
             Tabs.SelectedItem = target;
+            AddRecentFile(file.Path);
         }
         _askAtStart.Clear();
     }

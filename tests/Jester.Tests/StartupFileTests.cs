@@ -67,6 +67,22 @@ public class StartupFileTests : IDisposable
     }
 
     [Fact]
+    public void OpenRecentListsTheFilesNamedAtTheStartThatHaveATab()
+    {
+        string notes = Path.Combine(_dir, "notes.txt");
+        string todo = Path.Combine(_dir, "todo.txt");
+        string missing = Path.Combine(_dir, "missing.txt");
+        string restored = Path.Combine(_dir, "restored.txt");
+        var tabs = new[] { restored, todo, notes };
+
+        var recent = MainWindow.RecentAtStart([notes, missing, todo, Path.Combine(_dir, ".", "notes.txt")],
+            path => tabs.Contains(path, StringComparer.OrdinalIgnoreCase));
+
+        // In the order named, the file named twice once; the one without a tab, and the restored one nobody named, are not listed.
+        Assert.Equal([notes, todo], recent);
+    }
+
+    [Fact]
     public void ATextFileFromTheCommandLineOpensWithoutAQuestion()
     {
         string path = Path.Combine(_dir, "notes.txt");
