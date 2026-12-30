@@ -370,7 +370,7 @@ footer p { margin: 0.3rem 0; }
 <div class="text">
 <p class="label">Replace</p>
 <h2>Find and replace over the text</h2>
-<p>Find and replace sit in a panel at the top right of the editor, so the text stays in view. <kbd>Enter</kbd> finds the next match and <kbd>Shift+Enter</kbd> the previous one, with match case and wrap around.</p>
+<p>Find and replace sit in a panel at the top right of the editor, so the text stays in view. In the Find box, <kbd>Enter</kbd> finds the next match and <kbd>Shift+Enter</kbd> the previous one, with match case and wrap around.</p>
 <p>Replace All is one step that Undo takes back.</p>
 </div>
 <div class="stage">
@@ -393,7 +393,7 @@ footer p { margin: 0.3rem 0; }
 <div class="text">
 <p class="label">Encodings</p>
 <h2>Every file keeps its encoding</h2>
-<p>Files open in the encoding they were saved in and are written back the same way, line endings included.</p>
+<p>Jester goes by a file's byte-order mark, or tries UTF-8 when there is none. A file that does not fit opens in an ANSI code page, normally that of your PC. Every file is written back the same way, line endings included.</p>
 <p>If a file still looks wrong, File, Reopen with Encoding reads it again in the encoding you pick.</p>
 </div>
 <div class="stage">
@@ -430,7 +430,7 @@ footer p { margin: 0.3rem 0; }
 <div class="card">
 <div class="num">Built 17 October 2026</div>
 <h3>What's new</h3>
-<ul><li>A dark and a light theme that follow the Windows app mode and switch as soon as it changes.</li><li>Find and replace in a panel over the text: <kbd>Enter</kbd> finds the next match, <kbd>Shift</kbd>+<kbd>Enter</kbd> the previous one.</li><li>Export to PDF works again and uses the fonts installed on the PC.</li><li>The editor starts in Cascadia Mono, with Consolas where it is missing.</li><li>Roomier dialogs with a themed font preview.</li></ul>
+<ul><li>A dark and a light theme that follow the Windows app mode and switch as soon as it changes.</li><li>Find and replace in a panel over the text: in the Find box, <kbd>Enter</kbd> finds the next match, <kbd>Shift</kbd>+<kbd>Enter</kbd> the previous one.</li><li>Export to PDF works again and uses the fonts installed on the PC.</li><li>The editor starts in Cascadia Mono, with Consolas where it is missing.</li><li>Roomier dialogs with a themed font preview.</li></ul>
 </div>
 <div class="card">
 <div class="num">Requirements</div>
@@ -505,7 +505,7 @@ footer p { margin: 0.3rem 0; }
 </details>
 <details>
 <summary>What happens to unsaved tabs if I close Jester or it crashes?</summary>
-<div class="answer"><p>They come back with their text the next time you start it. Jester keeps unsaved and Untitled tabs as you type, so closing never asks you to save them.</p></div>
+<div class="answer"><p>They come back with their text the next time you start it. Jester keeps unsaved and Untitled tabs as you type, so closing the window asks only about text it cannot keep.</p></div>
 </details>
 </div>
 </section>

@@ -41,7 +41,7 @@ Key names are case-sensitive and must match exactly. Unknown keys are ignored. A
 | `WindowMaximized` | Start maximised. |
 | `FontFamily` | Name of an installed font family, used in every tab and in PDF export. When this PC does not have the font, Jester uses Consolas, and the next write saves `Consolas` in place of the name. A font that comes back later has to be chosen again. |
 | `FontSize` | Font size in points, 1 to 512. |
-| `Bold`, `Italic` | Font style. |
+| `Bold`, `Italic` | Font style, used in every tab and for the text in PDF export. |
 | `Zoom` | 1 is 100%; kept between 0.2 and 5. |
 | `WordWrap` | Format, Word Wrap. |
 | `ShowLineNumbers` | View, Line Numbers. |
@@ -109,11 +109,13 @@ Each `<id>.json` is compact JSON:
 
 Empty Untitled tabs are not stored.
 
-Never delete or edit a session while its `.lock` file exists. To read unsaved text without starting Jester, this PowerShell command lists every unsaved tab:
+Never delete or edit a session while its `.lock` file exists. To read unsaved text without starting Jester, this PowerShell command lists the unsaved tabs of every `<id>.json`:
 
 ```powershell
 Get-ChildItem "$env:APPDATA\Jester\sessions\*.json" | ForEach-Object { (Get-Content $_ -Raw | ConvertFrom-Json).Tabs | Where-Object { $null -ne $_.Text } | Select-Object Path, Text }
 ```
+
+It does not read `<id>.json.<random>.tmp` or any file ending in `.unreadable`, which after a crash can hold the newest text, so open those as text too.
 
 ## crash.log
 

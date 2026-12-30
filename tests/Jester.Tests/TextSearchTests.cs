@@ -208,6 +208,20 @@ public class TextSearchTests
         Assert.Equal(("a\u00ADbc", 0), TextSearch.ReplaceAll("a\u00ADbc", "ab", "X", matchCase: false));
     }
 
+    // ------------------------------------------------------------ replace one
+
+    [Theory]
+    [InlineData("cat", "cat", false, true)]
+    [InlineData("CAT", "cat", false, true)]
+    [InlineData("CAT", "cat", true, false)]
+    [InlineData("cat", "cat", true, true)]
+    [InlineData("dog", "cat", false, false)]
+    [InlineData("cats", "cat", false, false)]
+    public void ReplaceTakesOnlyASelectionThatIsTheSearchText(string selected, string search, bool matchCase, bool expected)
+    {
+        Assert.Equal(expected, TextSearch.IsMatch(selected, search, matchCase));
+    }
+
     // ------------------------------------------------------ replace all, redo
 
     [Theory]

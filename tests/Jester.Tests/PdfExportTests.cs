@@ -123,6 +123,47 @@ public class PdfExportTests : IDisposable
         Assert.NotEqual(File.ReadAllBytes(cut), File.ReadAllBytes(whole));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void TheTextIsBoldOrItalicAsInTheEditorAndThePageNumbersStayRegular(bool bold, bool italic)
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+
+        // No title, so the heading, which is drawn semibold, puts no face of its own in the PDF.
+        PdfExporter.Export(path, "eins\r\nzwei", "", "Consolas", 11, bold, italic);
+
+        var faces = Faces(path);
+        Assert.Contains(faces, face => IsBold(face) == bold && IsItalic(face) == italic);
+        Assert.Contains(faces, face => !IsBold(face) && !IsItalic(face));
+    }
+
+    [Fact]
+    public void AnItalicTextLeavesTheHeadingUprightAndARegularOneStaysRegular()
+    {
+        string italic = Path.Combine(_dir, "italic.pdf");
+        string regular = Path.Combine(_dir, "regular.pdf");
+
+        PdfExporter.Export(italic, "eins", "a.txt", "Consolas", 11, italic: true);
+        PdfExporter.Export(regular, "eins", "", "Consolas", 11);
+
+        Assert.Contains(Faces(italic), face => IsBold(face) && !IsItalic(face));
+        Assert.DoesNotContain(Faces(italic), face => IsBold(face) && IsItalic(face));
+        Assert.All(Faces(regular), face => Assert.False(IsBold(face) || IsItalic(face), face));
+    }
+
+    // The names of the fonts the PDF holds, without the subset prefix.
+    private static List<string> Faces(string pdf) =>
+        System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(pdf)),
+                @"/BaseFont\s*/(?:[A-Z]{6}\+)?([^\s/<>\[\]()]+)")
+            .Select(m => m.Groups[1].Value).Distinct().ToList();
+
+    private static bool IsBold(string face) => face.Contains("Bold", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsItalic(string face) =>
+        face.Contains("Italic", StringComparison.OrdinalIgnoreCase) || face.Contains("Oblique", StringComparison.OrdinalIgnoreCase);
+
     [Fact]
     public void ARenderThatFailsLeavesTheOldPdfAsItWas()
     {

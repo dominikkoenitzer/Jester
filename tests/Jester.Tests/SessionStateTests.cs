@@ -166,6 +166,55 @@ public class SessionStateTests
     }
 
     [Fact]
+    public void OlderEditsThatLoseTheirFileKeepTheirEncoding()
+    {
+        var ansi = Edited(A, "ansi edits");
+        ansi.CodePage = 1252;
+        var utf16 = Edited(A, "utf-16 edits");
+        utf16.CodePage = 1200;
+        utf16.Bom = true;
+
+        var merged = SessionState.Merge(new[] { Session(1, 0, ansi), Session(2, 0, utf16), Session(3, 0, Edited(A, "newest")) });
+
+        Assert.Equal(new int?[] { 1252, 1200, null }, merged.Tabs.Select(t => t.CodePage));
+        Assert.Equal(new[] { false, true, false }, merged.Tabs.Select(t => t.Bom));
+        Assert.Equal(new string?[] { null, null, A }, merged.Tabs.Select(t => t.Path));
+    }
+
+    [Fact]
+    public void AFileSavedInTwoSessionsUnderTwoSpellingsComesBackOnce()
+    {
+        var merged = SessionState.Merge(new[] { Session(1, 0, Saved(@"C:\a\Notes.txt")), Session(2, 0, Saved(@"c:\a\notes.txt")) });
+
+        Assert.Equal(@"C:\a\Notes.txt", Assert.Single(merged.Tabs).Path);
+    }
+
+    [Fact]
+    public void EditsToAFileUnderTwoSpellingsLeaveOneTabOnTheFile()
+    {
+        var older = Edited(@"C:\a\Notes.txt", "older edits");
+        var newer = Edited(@"c:\a\notes.txt", "newer edits");
+
+        var merged = SessionState.Merge(new[] { Session(2, 0, newer), Session(1, 0, older) });
+
+        Assert.Equal(2, merged.Tabs.Count);
+        Assert.Null(merged.Tabs[0].Path);
+        Assert.Equal("older edits", merged.Tabs[0].Text);
+        Assert.Same(newer, merged.Tabs[1]);
+    }
+
+    [Fact]
+    public void EditsUnderOneSpellingWinOverTheSavedFileUnderAnother()
+    {
+        var edits = Edited(@"c:\a\notes.txt", "edits");
+        var note = Edited(null, "note");
+
+        var merged = SessionState.Merge(new[] { Session(1, 0, Saved(@"C:\a\Notes.txt"), note), Session(2, 0, edits) });
+
+        Assert.Equal(new[] { edits, note }, merged.Tabs);
+    }
+
+    [Fact]
     public void NoSessionsMeanNoTabs()
     {
         Assert.Empty(SessionState.Merge(Array.Empty<SessionSnapshot>()).Tabs);

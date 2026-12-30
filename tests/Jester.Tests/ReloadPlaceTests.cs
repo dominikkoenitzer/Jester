@@ -82,6 +82,46 @@ public class ReloadPlaceTests : IDisposable
         Assert.Equal((45, 8), tab.View.Lines.PositionOf(tab.Editor.CaretOffset));
     });
 
+    [Fact]
+    public void AReopenInAnotherEncodingKeepsTheCaretOnItsLineAndColumnAndSoDoesTheNextReload() => StaThread.Run(() =>
+    {
+        string path = Write("Grüße\r\n" + Lines(80));
+        var (docs, tab) = Opened(path);
+        Assert.Equal((1, 1), tab.View.Lines.PositionOf(tab.Editor.CaretOffset));
+        tab.Editor.CaretOffset = tab.View.Lines.StartOf(61) + 4;
+
+        Reopen(tab, path, "windows-1252");
+
+        Assert.StartsWith("GrÃ¼ÃŸe", tab.Editor.Text);
+        Assert.Equal((61, 5), tab.View.Lines.PositionOf(tab.Editor.CaretOffset));
+
+        File.WriteAllText(path, "Grüße\r\n" + Lines(80) + "one more line\r\n", Utf8);
+        Reload(docs, tab, path);
+
+        Assert.Equal((61, 5), tab.View.Lines.PositionOf(tab.Editor.CaretOffset));
+    });
+
+    [Fact]
+    public void AReopenKeepsTheCaretInsideItsLineWhenTheLineGotShorter() => StaThread.Run(() =>
+    {
+        string path = Write("Grüße\r\n" + Lines(3));
+        var (_, tab) = Opened(path);
+        Reopen(tab, path, "windows-1252");
+        tab.Editor.CaretOffset = tab.View.Lines.StartOf(1) + "GrÃ¼ÃŸe".Length;
+
+        Reopen(tab, path, "utf-8");
+
+        Assert.StartsWith("Grüße\r\n", tab.Editor.Text);
+        Assert.Equal((1, 6), tab.View.Lines.PositionOf(tab.Editor.CaretOffset));
+    });
+
+    private static void Reopen(DocumentTab tab, string path, string kind)
+    {
+        var (text, encoding) = MainWindow.ReadFile(path, MainWindow.ReopenEncoding(kind), out byte[] hash);
+        bool loading = false;
+        Assert.Equal(Filled.Done, MainWindow.Reopened(tab, text, path, encoding, DiskStamp.Of(path), hash, ref loading, out _));
+    }
+
     private static string Lines(int count) =>
         string.Concat(Enumerable.Range(1, count).Select(n => $"line {n} of the notes\r\n"));
 
