@@ -33,6 +33,18 @@ public class PdfExportTests : IDisposable
     }
 
     [Fact]
+    public void ALetterTheFontLacksStillGivesAPdf()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+
+        // Hebrew is not in Consolas, and U+0378 is in no font at all.
+        PdfExporter.Export(path, "\u05E9\u05DC\u05D5\u05DD abc\na\u0378b", "a.txt", "Consolas", 11);
+
+        Assert.Equal("%PDF-"u8.ToArray(), File.ReadAllBytes(path)[..5]);
+        Assert.Equal([path], Directory.GetFiles(_dir));
+    }
+
+    [Fact]
     public void ARenderThatFailsLeavesTheOldPdfAsItWas()
     {
         string path = Path.Combine(_dir, "a.pdf");

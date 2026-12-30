@@ -17,6 +17,8 @@ internal static class PdfExporter
         // The PDF uses the editor's font, which is installed on the PC rather than shipped
         // with Jester. QuestPDF only looks at installed fonts when asked to.
         QuestPDF.Settings.UseSystemFonts = true;
+        // Since QuestPDF 2026.9 one letter the font lacks stops the whole export; it is drawn as a box instead.
+        QuestPDF.Settings.ThrowOnMissingTextGlyphs = false;
     }
 
     public static void Export(string path, string text, string documentTitle, string fontFamily, double fontSizePoints) =>
