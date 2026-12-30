@@ -262,7 +262,6 @@ public partial class MainWindow
         var comparison = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         var options = new EnumerationOptions
         {
-            RecurseSubdirectories = recursive,
             IgnoreInaccessible = true,
             AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
             // As in Windows, *.* matches a name with no extension too; the Simple default needs the dot.
@@ -272,10 +271,14 @@ public partial class MainWindow
         // Materialise the file list up front so a lazy-enumeration error on a protected
         // subfolder is caught here rather than thrown mid-loop.
         var files = new List<string>();
+        List<string> folders = recursive ? FoldersBelow(folder, options) : [folder];
         foreach (string pattern in patterns)
         {
-            try { files.AddRange(Directory.EnumerateFiles(folder, pattern, options)); }
-            catch { /* skip a pattern that cannot be expanded */ }
+            foreach (string dir in folders)
+            {
+                try { files.AddRange(Directory.EnumerateFiles(dir, pattern, options)); }
+                catch { /* skip a pattern that cannot be expanded */ }
+            }
         }
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -327,6 +330,36 @@ public partial class MainWindow
         }
 
         return results;
+    }
+
+    /// <summary>The folder and those below it, level by level as .NET walks them, each real folder once, so a folder
+    /// link that leads back up does not make the walk go round and round.</summary>
+    private static List<string> FoldersBelow(string folder, EnumerationOptions options)
+    {
+        var folders = new List<string> { folder };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<(string Dir, string Real)>();
+        try { queue.Enqueue((folder, FileIdentity.RealFolder(folder))); }
+        catch { return folders; }
+        seen.Add(queue.Peek().Real);
+        while (queue.TryDequeue(out var next))
+        {
+            List<DirectoryInfo> subs;
+            try { subs = new DirectoryInfo(next.Dir).EnumerateDirectories("*", options).ToList(); }
+            catch { continue; }
+            foreach (var sub in subs)
+            {
+                string real;
+                // A folder that is no link is where its parent really is; only a link is looked up.
+                try { real = Directory.ResolveLinkTarget(sub.FullName, returnFinalTarget: true)?.FullName ?? Path.Combine(next.Real, sub.Name); }
+                catch { continue; }
+                if (!seen.Add(real))
+                    continue;
+                folders.Add(sub.FullName);
+                queue.Enqueue((sub.FullName, real));
+            }
+        }
+        return folders;
     }
 
     /// <summary>The trimmed line, or for a long one the part from a little before the match, with "…" where it was cut.</summary>
