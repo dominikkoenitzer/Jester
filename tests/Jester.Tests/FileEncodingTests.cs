@@ -329,6 +329,17 @@ public class FileEncodingTests : IDisposable
         Assert.Equal(2, Assert.Single(MainWindow.SearchFolder(_dir, "needle", new[] { "*" }, false, false)).Line);
     }
 
+    [Fact]
+    public void AFindInFilesHitKeepsItsTextAsTheFileHasIt()
+    {
+        File.WriteAllText(Path.Combine(_dir, "notes.txt"), "first\r\nthe Needle here\r\n");
+
+        var result = Assert.Single(MainWindow.SearchFolder(_dir, "needle", new[] { "*" }, false, false));
+
+        Assert.Equal("Needle", result.Text);
+        Assert.Equal((18, 6), TextSearch.LocateHit("added\r\nfirst\r\nthe Needle here\r\n", result.Line, result.Column, result.Text));
+    }
+
     // "MZ", NUL bytes and a word, as at the start of a program file.
     private static readonly byte[] Program = [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, .. Encoding.ASCII.GetBytes("needle"), 0x00];
 

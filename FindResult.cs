@@ -8,6 +8,9 @@ public sealed class FindResult
     public int Column { get; init; }
     public int Length { get; init; }
 
+    /// <summary>The text that matched, as it was in the file.</summary>
+    public string Text { get; init; } = "";
+
     /// <summary>Short "name:line" label shown in the results list.</summary>
     public required string Location { get; init; }
 
