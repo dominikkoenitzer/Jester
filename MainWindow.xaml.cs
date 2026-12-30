@@ -60,6 +60,7 @@ public partial class MainWindow : ThemedWindow
 
         RegisterCommands();
         BindFindResults(FindResultsPanel, FindResultsList, CopyText);
+        CountTextInput(this, () => _textInput++);
         ApplySettingsToGlobals();
         RestoreWindowBounds();
         StateChanged += (_, _) =>

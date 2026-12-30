@@ -3,11 +3,14 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
 using ICSharpCode.AvalonEdit.Document;
+using ICSharpCode.AvalonEdit.Editing;
 
 namespace Jester;
 
@@ -199,6 +202,39 @@ public partial class MainWindow
     // Counts the searches started, so a slower earlier one does not show over a later one.
     private int _findInFilesRun;
 
+    // Counts the clicks into a text or a box and the edits in a box, which the caret and the text of the tab do not show.
+    private int _textInput;
+
+    /// <summary>Where the user works: the element with the focus, the caret, selection and text of the open tab, and the input in a text or a box.</summary>
+    internal readonly record struct WorkPlace(IInputElement? Focus, int Caret, int Selected, ITextSourceVersion? Version, int TextInput);
+
+    internal static WorkPlace WorkPlaceOf(IInputElement? focus, TextEditor? ed, int textInput) =>
+        new(focus, ed?.CaretOffset ?? -1, ed?.SelectionLength ?? 0, ed?.Document?.Version, textInput);
+
+    private WorkPlace CurrentWorkPlace() => WorkPlaceOf(FocusManager.GetFocusedElement(this), ActiveEditor, _textInput);
+
+    /// <summary>Calls <paramref name="count"/> for a mouse button pressed in a text or a box of <paramref name="window"/> and for each edit in a box.</summary>
+    internal static void CountTextInput(UIElement window, Action count)
+    {
+        window.AddHandler(Mouse.PreviewMouseDownEvent, new MouseButtonEventHandler((_, e) =>
+        {
+            if (IsInText(e.OriginalSource as DependencyObject))
+                count();
+        }), handledEventsToo: true);
+        window.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => count()), handledEventsToo: true);
+    }
+
+    /// <summary>Whether a mouse button pressed on <paramref name="element"/> goes into the text of a tab or into a box.</summary>
+    internal static bool IsInText(DependencyObject? element)
+    {
+        for (var node = element; node is not null; node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
+        {
+            if (node is TextArea or TextBoxBase)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>Runs a folder-wide search off the UI thread and shows the results panel.</summary>
     public async void FindInFiles(string search, string folder, string filter, bool matchCase, bool recursive)
     {
@@ -211,6 +247,7 @@ public partial class MainWindow
             patterns = new[] { "*" };
 
         int run = ++_findInFilesRun;
+        var startedAt = CurrentWorkPlace();
         FindResultsHeader.Text = $"Searching \"{search}\"…";
         FindResultsList.ItemsSource = null;
         FindResultsPanel.Visibility = Visibility.Visible;
@@ -238,23 +275,28 @@ public partial class MainWindow
             FindResultsHeader.Text = "The search could not be completed.";
         }
 
-        FocusFindResults();
+        // A user who typed, clicked into a text, moved the caret or went to another box keeps the keyboard there, unless it is nowhere or in the results.
+        FocusFindResults(takeKeyboard: CurrentWorkPlace() == startedAt || Keyboard.FocusedElement is null || Keyboard.FocusedElement == this
+            || FindResultsPanel.IsKeyboardFocusWithin);
     }
 
     // The editor keeps Tab for indenting, so the list takes focus itself, or the keyboard could never reach it.
-    private void FocusFindResults()
+    private void FocusFindResults(bool takeKeyboard)
     {
         if (!IsActive || FindResultsPanel.Visibility != Visibility.Visible)
             return;
 
         if (FindResultsList.Items.Count == 0)
         {
-            FindResultsList.Focus();
+            if (takeKeyboard)
+                FindResultsList.Focus();
             return;
         }
 
         FindResultsList.SelectedIndex = 0;
         FindResultsList.ScrollIntoView(FindResultsList.SelectedItem);
+        if (!takeKeyboard)
+            return;
         // The first item exists after the next layout pass; focus on it lets the arrows move from there.
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
