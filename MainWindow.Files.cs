@@ -1372,9 +1372,13 @@ public partial class MainWindow
     }
 
     /// <summary>The Open Recent header of the n-th file: its number as the access key, then its name.</summary>
-    internal static string RecentHeader(int n, string path) =>
+    internal static string RecentHeader(int n, string path)
+    {
+        // The tenth gets 0 as its key, since a 1 would only move between it and the first; later ones get none.
+        string number = n < 10 ? $"_{n}" : n == 10 ? "1_0" : n.ToString(CultureInfo.InvariantCulture);
         // The menu takes an underscore as an access key marker, so each one in the name is doubled to show as it is.
-        $"_{n} {Path.GetFileName(path).Replace("_", "__", StringComparison.Ordinal)}";
+        return $"{number} {Path.GetFileName(path).Replace("_", "__", StringComparison.Ordinal)}";
+    }
 
     private void RecentFile_Click(object sender, RoutedEventArgs e)
     {

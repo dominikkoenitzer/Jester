@@ -40,4 +40,28 @@ public class RecentMenuTests
         Assert.Equal("1 " + name, shown);
         Assert.Equal('1', key);
     }
+    [Theory]
+    [InlineData(9)]
+    [InlineData(10)]
+    public void EachEntryHasItsOwnNumberAsItsKey(int count)
+    {
+        var entries = Enumerable.Range(1, count)
+            .Select(n => AsTheMenuShowsIt(MainWindow.RecentHeader(n, Path.Combine(Folder, $"note_{n}.txt"))))
+            .ToList();
+
+        for (int n = 1; n <= count; n++)
+        {
+            Assert.Equal($"{n} note_{n}.txt", entries[n - 1].Shown);
+            Assert.Equal((char)('0' + n % 10), entries[n - 1].Key);
+        }
+        Assert.Equal(count, entries.Select(entry => entry.Key).Distinct().Count());
+    }
+    [Fact]
+    public void AnEntryPastTheTenthFromAHandEditedListTakesNoKey()
+    {
+        var (shown, key) = AsTheMenuShowsIt(MainWindow.RecentHeader(11, Path.Combine(Folder, "note_11.txt")));
+
+        Assert.Equal("11 note_11.txt", shown);
+        Assert.Null(key);
+    }
 }
