@@ -1132,20 +1132,26 @@ public partial class MainWindow
             return;
         }
 
-        AfterFill(tab);
+        AfterFill(tab, toStart: false);
+        tab.View.ScrollIntoView(tab.Editor.CaretOffset);
         ScheduleSessionSave();
         RefreshStatus();
         UpdateTitle();
         SyncFormatMenus();
     }
 
-    /// <summary>Puts the file read in the encoding the owner chose in its tab, so that a reload tries that encoding first.</summary>
+    /// <summary>Puts the file read in the encoding the owner chose in its tab, so that a reload tries that encoding first.
+    /// The caret stays on its line and column where they still exist.</summary>
     internal static Filled Reopened(DocumentTab tab, string text, string path, Encoding encoding, DiskStamp? stamp, byte[] hash,
         ref bool loading, out Exception? failure)
     {
+        var (line, column) = tab.View.Lines.PositionOf(tab.Editor.CaretOffset);
         var filled = Fill(tab, text, path, encoding, stamp, hash, ref loading, out failure);
         if (filled == Filled.Done)
+        {
             tab.EncodingChosen = true;
+            tab.Editor.CaretOffset = tab.View.Lines.OffsetOf(line, column);
+        }
         return filled;
     }
 
