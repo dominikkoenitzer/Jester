@@ -24,7 +24,7 @@ If Windows shows "Windows protected your PC", click More info, then Run anyway. 
 
 - Tabs, each with its own undo history and encoding. Close one with `Ctrl+W` or a middle-click, switch with `Ctrl+Tab`.
 - Line numbers in a gutter you can hide from View, with the current line highlighted in the gutter and the editor.
-- Find and replace in a panel over the text, with Replace All, match case and wrap-around. Enter finds the next match, Shift+Enter the previous one.
+- Find and replace in a panel over the text, with Replace All, match case and wrap-around. In the Find box, Enter finds the next match and Shift+Enter the previous one.
 - Find in Files (`Ctrl+Shift+F`) searches a whole folder, with file filters and subfolders; double-click a result to jump straight to it.
 - Open several files at once, reopen one from Open Recent, drop files on the editor, or open a file with Jester from Explorer.
 - Export to PDF (`Ctrl+Shift+E`) turns the current tab into a clean, paginated A4 PDF.

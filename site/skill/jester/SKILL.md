@@ -62,7 +62,7 @@ The menus open with Alt+F (File), Alt+E (Edit), Alt+O (Format) and Alt+V (View).
 
 ## Details that answer common questions
 
-- Find and Replace: a panel at the top right of the editor. Enter finds the next match, Shift+Enter the previous one; options are Match case and Wrap around. Replace All is one step that a single Undo takes back. F3 with no earlier search opens Find.
+- Find and Replace: a panel at the top right of the editor. In the Find box, Enter finds the next match and Shift+Enter the previous one; options are Match case and Wrap around. Replace All is one step that a single Undo takes back. F3 with no earlier search opens Find.
 - Find in Files: enter the text, a folder (it starts at the folder of the current file) and filters separated by semicolons or commas, for example `*.txt;*.md` (default `*.*`). Options are Match case and Include subfolders. It searches plain text line by line, skips hidden and system files, files over 4 MB and files with NUL characters, which are not text, and stops at 5,000 matches. Results appear in a panel above the status bar. There Ctrl+C copies the selected result and Delete takes it off the list; the file stays as it is.
 - Go To: a number past the last line goes to the last line.
 - Time/Date inserts the current time and date in the short time and short date formats of the Windows region settings, time first, for example `2:05 PM 3/7/2026` for English (United States) or `14:05 07.03.2026` for German (Switzerland).
@@ -97,7 +97,7 @@ Formats and safe ways to change them are in [references/files.md](references/fil
 1. For a how-to question, give the menu path and the shortcut from the tables above.
 2. For a setting, point to the menu first. Edit `settings.json` only after every Jester window is closed, because each window writes the file a moment after every change to a preference, the recent files or its size and position, and again when it closes.
 3. To reset preferences, close Jester and delete `%AppData%\Jester\settings.json`. Unsaved tabs in `sessions\` are not affected.
-4. To recover unsaved text, start Jester; it reopens every tab. If Jester cannot start, read the `Text` field of the tabs in `%AppData%\Jester\sessions\*.json`, and in any `*.json.unreadable` or `*.tmp` file there. Never delete or edit session files while a Jester window is running.
+4. To recover unsaved text, start Jester; it reopens every tab. If Jester cannot start, read the `Text` field of the tabs in `%AppData%\Jester\sessions\*.json`, and in any `*.tmp` file or file ending in `.unreadable` there. Never delete or edit session files while a Jester window is running.
 5. If text looks garbled after opening, the file has no byte-order mark and is not UTF-8, so Jester read it in the ANSI code page shown in the status bar. Use File, Reopen with Encoding to read it again as UTF-8, UTF-8 with BOM, UTF-16 LE, UTF-16 BE, Windows-1252 or ANSI. Format, Encoding only sets how the tab is written on the next save.
 6. After an error message, read `%AppData%\Jester\crash.log`.
 7. Say plainly when Jester cannot do something (see the list at the top) instead of suggesting a setting that does not exist.

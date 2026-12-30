@@ -30,7 +30,7 @@ public class HelpPageTests
 
         Assert.DoesNotContain("open in the encoding they were saved in", body, StringComparison.Ordinal);
         Assert.Contains("byte-order mark", body, StringComparison.Ordinal);
-        Assert.Contains("valid in that encoding", body, StringComparison.Ordinal);
+        Assert.Contains("does not fit", body, StringComparison.Ordinal);
         Assert.Contains("ANSI code page", body, StringComparison.Ordinal);
         Assert.Contains(body, BuiltPage());
     }
