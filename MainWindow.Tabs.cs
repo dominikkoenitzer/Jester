@@ -129,7 +129,7 @@ public partial class MainWindow
         tab.Hash = null;
     }
 
-    // What the editor needs once a file is in the tab; a reload keeps the view where it was.
+    // What the editor needs once a file is in the tab; a reload or a reopen keeps the view where it was.
     private static void AfterFill(DocumentTab tab, bool toStart = true)
     {
         tab.View.Lines.Chosen = null; // A choice made in the empty tab is not the file's.
