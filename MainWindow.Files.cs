@@ -1345,8 +1345,8 @@ public partial class MainWindow
         if (sender is not MenuItem { Tag: string path })
             return;
 
-        // One that is there but cannot be opened stays in the list, and opening it says why.
-        if (!FileIdentity.IsMissing(path))
+        // One that is there but cannot be opened, or on a drive or share that does not answer, stays in the list, and opening it says why.
+        if (!GoneForGood(path, FileOps.Real))
         {
             OpenFile(path);
         }
@@ -1358,6 +1358,11 @@ public partial class MainWindow
             ScheduleSettingsSave();
         }
     }
+
+    /// <summary>Whether no file is at the path while its folder, or the drive or share it was on, answers. A drive that is
+    /// away or a share that does not answer within the patience tells nothing.</summary>
+    internal static bool GoneForGood(string path, FileOps files) =>
+        FileIdentity.IsMissing(path) && WithinPatience<DiskLook>([() => MissingLook(path, files)])[0] == DiskLook.Gone;
 }
 
 /// <summary>What the disk holds against what a tab last read or saved.</summary>
