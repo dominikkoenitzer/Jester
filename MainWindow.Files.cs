@@ -259,6 +259,9 @@ public partial class MainWindow
             // Only the time changed, as sync programs and network drives do: the tab takes the new stamp.
             if (!tab.ChangedOnDisk && now != tab.Disk && LookAt(path, tab.Disk, UneditedText(tab), tab.Encoding, tab.Hash, files).Look == DiskLook.Same)
                 tab.Disk = now;
+            // The file is back as the tab read or saved it, after another version was seen: the mark goes and nothing is asked.
+            else if (MarkCanGo(tab) && now is not null && LookAt(path, tab.Disk, UneditedText(tab), tab.Encoding, tab.Hash, files).Look == DiskLook.Same)
+                TakeQuietly(tab, DiskLook.Same, now);
             if ((tab.ChangedOnDisk || now != tab.Disk) && (now is not null || (!recreate && MissingLook(path, files) == DiskLook.Gone)))
                 throw new FileChangedOnDiskException(now);
         }
@@ -338,6 +341,7 @@ public partial class MainWindow
             if (!save)
             {
                 tab.ChangedOnDisk = true;
+                tab.OtherVersionSeen = true;
                 tab.IsDirty = true;
                 UpdateTitle();
             }
@@ -361,7 +365,8 @@ public partial class MainWindow
         if (!_startAsked || _askingAboutDisk || _lookingAtDisk || _sessionClosed || !IsActive)
             return;
 
-        var tabs = _docs.Where(d => d.FilePath is not null && d.Disk is not null && !d.ChangedOnDisk).ToList();
+        // A marked tab is only looked at for its file being back as the tab read or saved it; it is not asked about again.
+        var tabs = _docs.Where(d => d.FilePath is not null && d.Disk is not null && (!d.ChangedOnDisk || MarkCanGo(d))).ToList();
         if (tabs.Count == 0)
             return;
 
@@ -415,7 +420,7 @@ public partial class MainWindow
         try
         {
             // Each file is looked at again just before its question, as the answers before it can take long; the list is lazy on purpose.
-            var asked = seen.Where(s => s.Look == DiskLook.Changed && _docs.Contains(s.Tab) && StillChanged(s.Tab)).Select(s => s.Tab);
+            var asked = seen.Where(s => s.Look == DiskLook.Changed && !s.Tab.ChangedOnDisk && _docs.Contains(s.Tab) && StillChanged(s.Tab)).Select(s => s.Tab);
             AskInFront(_docs, asked, Active, tab => Tabs.SelectedItem = tab, tab =>
             {
                 string question = $"{tab.Name} was changed by another program.\n\nReload it?" +
@@ -425,6 +430,7 @@ public partial class MainWindow
                 {
                     // The text in the tab is now not what is on disk, so it is kept as unsaved.
                     tab.ChangedOnDisk = true;
+                    tab.OtherVersionSeen = true;
                     tab.FileGone = false;
                     tab.IsDirty = true;
                     UpdateTitle();
@@ -621,7 +627,8 @@ public partial class MainWindow
 
     /// <summary>Takes in what the disk says that needs no question; false for a changed file, which is
     /// asked about. A clean tab whose file is gone is unsaved from then on, so that closing asks and the
-    /// session keeps its text, and one unsaved only for that is saved again once the same bytes are back.</summary>
+    /// session keeps its text, and one unsaved only for that is saved again once the same bytes are back. A tab marked
+    /// after another version was seen loses the mark once the bytes it read or saved are back, and is saved when its text gives them.</summary>
     internal static bool TakeQuietly(DocumentTab tab, DiskLook look, DiskStamp? now)
     {
         switch (look)
@@ -638,10 +645,25 @@ public partial class MainWindow
                     tab.FileGone = false;
                     tab.IsDirty = false;
                 }
+                if (MarkCanGo(tab))
+                {
+                    tab.ChangedOnDisk = false;
+                    tab.IsDirty = !GivesHash(tab);
+                }
                 tab.Disk = now;
                 break;
         }
         return true;
+    }
+
+    // A mark set against another version seen, with the hash of the bytes the tab read or saved to tell that they are back.
+    private static bool MarkCanGo(DocumentTab tab) => tab.ChangedOnDisk && tab.OtherVersionSeen && tab.Hash is not null;
+
+    // Whether a save of the tab's text would write exactly the bytes of its hash; own edits or another encoding do not.
+    private static bool GivesHash(DocumentTab tab)
+    {
+        try { return HashOfText(tab.Editor.Text, tab.Encoding).AsSpan().SequenceEqual(tab.Hash); }
+        catch (EncoderFallbackException) { return false; }
     }
 
     /// <summary>Looks at the files of the tabs side by side, never waiting longer than the patience, and
@@ -1258,6 +1280,7 @@ public partial class MainWindow
         {
             // Kept open, its text is not what is on disk: marked, so the focus coming back does not ask again.
             tab.ChangedOnDisk = true;
+            tab.OtherVersionSeen = true;
             tab.FileGone = false;
         }
         return (result == MessageBoxResult.No ? CloseAnswer.No : CloseAnswer.Cancel, ask);
@@ -1423,9 +1446,9 @@ internal readonly record struct TabState(string? Path, DiskStamp? Disk, bool IsD
 }
 
 /// <summary>A tab's stamp and its marks for another version of its file on the disk.</summary>
-internal readonly record struct DiskMarks(DiskStamp? Disk, bool ChangedOnDisk, bool FileGone)
+internal readonly record struct DiskMarks(DiskStamp? Disk, bool ChangedOnDisk, bool FileGone, bool OtherVersionSeen = false)
 {
-    public static DiskMarks Of(DocumentTab tab) => new(tab.Disk, tab.ChangedOnDisk, tab.FileGone);
+    public static DiskMarks Of(DocumentTab tab) => new(tab.Disk, tab.ChangedOnDisk, tab.FileGone, tab.OtherVersionSeen);
 }
 
 /// <summary>A yes to saving over another version of the file: the tab's stamp and marks from before the first question of
@@ -1446,8 +1469,10 @@ internal sealed record SaveYes(DiskMarks Before, TabState After, byte[]? AfterHa
         if (!ReferenceEquals(tab.Hash, AfterHash) || tab.FilePath != After.Path)
             return;
         bool markedSince = Over || (tab.ChangedOnDisk && !After.ChangedOnDisk);
+        bool seen = Over || (tab.ChangedOnDisk && tab.OtherVersionSeen) || (Before.ChangedOnDisk && Before.OtherVersionSeen);
         tab.Disk = Before.Disk;
         tab.ChangedOnDisk = Before.ChangedOnDisk || markedSince;
+        tab.OtherVersionSeen = tab.ChangedOnDisk && seen;
         tab.FileGone = Before.FileGone && !markedSince;
         tab.IsDirty |= Over;
     }

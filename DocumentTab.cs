@@ -73,6 +73,8 @@ internal sealed class DocumentTab : INotifyPropertyChanged
         get => _changedOnDisk;
         set
         {
+            if (!value)
+                OtherVersionSeen = false;
             if (_changedOnDisk == value)
                 return;
             _changedOnDisk = value;
@@ -81,6 +83,10 @@ internal sealed class DocumentTab : INotifyPropertyChanged
             Notify(nameof(ToolTip));
         }
     }
+
+    /// <summary>The mark came from another version of the file, or its deletion, seen since the tab read or saved it, so it goes
+    /// again once the file holds the bytes of <see cref="Hash"/> once more.</summary>
+    public bool OtherVersionSeen { get; set; }
 
     /// <summary>Unsaved only because its file went missing: the text is still what was last read or saved.</summary>
     public bool FileGone { get; set; }
