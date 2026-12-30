@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
+using ICSharpCode.AvalonEdit.Document;
 
 namespace Jester;
 
@@ -50,10 +51,20 @@ public partial class MainWindow
         string before = indent ? tab.View.Read(lineStart, start - lineStart) : "";
         string lineBreak = LineBreakAt(lines.LineEnding, before, before.Length, indent);
 
-        ed.SelectedText = lineBreak;
-        ed.Select(start + lineBreak.Length, 0);
+        ed.Select(PutLineBreak(ed.Document, start, ed.SelectionLength, lineBreak), 0);
         ed.TextArea.Caret.BringCaretToView();
         e.Handled = true;
+    }
+
+    /// <summary>Puts Enter's break in place of the selection, before lone CRs just ahead so an LF cannot make a CRLF of one; returns the caret.</summary>
+    internal static int PutLineBreak(TextDocument document, int start, int length, string lineBreak)
+    {
+        int at = start, end = start + length;
+        if (lineBreak.StartsWith('\n') && (end == document.TextLength || document.GetCharAt(end) != '\n'))
+            while (at > 0 && document.GetCharAt(at - 1) == '\r')
+                at--;
+        document.Replace(at, end - at, lineBreak + new string('\r', start - at));
+        return start + lineBreak.Length;
     }
 
     /// <summary>What Enter inserts: the document's own line ending, the one the status bar

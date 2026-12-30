@@ -1,3 +1,4 @@
+using ICSharpCode.AvalonEdit.Document;
 using Xunit;
 
 namespace Jester.Tests;
@@ -41,5 +42,28 @@ public class LineBreakTests
     {
         // Caret after one of the two leading spaces.
         Assert.Equal("\n ", MainWindow.LineBreakAt("one\n  two", 5, indent: true));
+    }
+
+    [Theory]
+    [InlineData("50%\r60%\nend", 4, 0, "50%\n\r60%\nend")]       // The caret at the start of the line after a lone CR.
+    [InlineData("50%\rab cd\nend", 4, 3, "50%\n\rcd\nend")]     // A selection that starts there.
+    [InlineData("50%\r\r60%\nend", 5, 0, "50%\n\r\r60%\nend")] // After the second of two.
+    public void EnterAfterALoneCarriageReturnInAnLfFileMakesANewLine(string text, int start, int length, string expected)
+    {
+        var document = new TextDocument(text);
+        var lines = new LineIndex(document);
+        int count = lines.Count;
+        Assert.Equal("LF", lines.LineEnding);
+
+        string lineBreak = MainWindow.LineBreakAt(lines.LineEnding, "", 0, indent: true);
+        int caret = MainWindow.PutLineBreak(document, start, length, lineBreak);
+
+        Assert.Equal(expected, document.Text);
+        Assert.Equal(count + 1, lines.Count);
+        Assert.Equal("LF", lines.LineEnding);
+        Assert.Equal(lines.StartOf(lines.LineAt(start) + 1), caret);
+        document.UndoStack.Undo();
+        Assert.Equal(text, document.Text);
+        Assert.False(document.UndoStack.CanUndo);
     }
 }
