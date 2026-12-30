@@ -31,7 +31,8 @@ internal static class PdfExporter
         float size = (float)Math.Clamp(fontSizePoints, 6, 24);
 
         // Map the editor's logical lines onto PDF lines; long lines wrap to the page.
-        string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        // QuestPDF ends a text at a NUL, which would lose the rest of its line, so a NUL is drawn as U+FFFD.
+        string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\0', '\uFFFD').Split('\n');
 
         var document = Document.Create(container =>
         {

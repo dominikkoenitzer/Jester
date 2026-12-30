@@ -45,6 +45,18 @@ public class PdfExportTests : IDisposable
     }
 
     [Fact]
+    public void TheTextAfterANulCharacterIsInThePdf()
+    {
+        string cut = Path.Combine(_dir, "cut.pdf");
+        string whole = Path.Combine(_dir, "whole.pdf");
+
+        PdfExporter.Export(cut, "abc\0", "a.txt", "Consolas", 11);
+        PdfExporter.Export(whole, "abc\0def", "a.txt", "Consolas", 11);
+
+        Assert.NotEqual(File.ReadAllBytes(cut), File.ReadAllBytes(whole));
+    }
+
+    [Fact]
     public void ARenderThatFailsLeavesTheOldPdfAsItWas()
     {
         string path = Path.Combine(_dir, "a.pdf");
