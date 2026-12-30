@@ -247,11 +247,14 @@ public partial class MainWindow : ThemedWindow
         Width = Math.Max(MinWidth, _settings.WindowWidth);
         Height = Math.Max(MinHeight, _settings.WindowHeight);
 
-        if (_settings.WindowLeft is double left && _settings.WindowTop is double top && IsOnScreen(left, top))
+        if (_settings.WindowLeft is double left && _settings.WindowTop is double top)
         {
+            var place = WindowPlace.Fit(left, top, Width, Height, Screens());
             WindowStartupLocation = WindowStartupLocation.Manual;
-            Left = left;
-            Top = top;
+            Left = place.Left;
+            Top = place.Top;
+            Width = place.Width;
+            Height = place.Height;
         }
 
         if (_settings.WindowMaximized)
@@ -261,13 +264,12 @@ public partial class MainWindow : ThemedWindow
         }
     }
 
-    private static bool IsOnScreen(double left, double top) => WindowPlace.IsOnScreen(left, top, Screens());
-
     // Each screen in the units of SystemParameters, or the rectangle around all of them when they cannot be listed.
     private static List<WindowPlace.Screen> Screens()
     {
         double left = SystemParameters.VirtualScreenLeft, top = SystemParameters.VirtualScreenTop;
         double width = SystemParameters.VirtualScreenWidth, height = SystemParameters.VirtualScreenHeight;
+        var all = new WindowPlace.Screen(left, top, left + width, top + height);
         var screens = new List<WindowPlace.Screen>();
         try
         {
@@ -275,11 +277,10 @@ public partial class MainWindow : ThemedWindow
             int pixelWidth = GetSystemMetrics(SM_CXVIRTUALSCREEN), pixelHeight = GetSystemMetrics(SM_CYVIRTUALSCREEN);
             if (pixelWidth > 0 && pixelHeight > 0)
             {
-                double scaleX = width / pixelWidth, scaleY = height / pixelHeight;
+                var allPixels = new WindowPlace.Screen(pixelLeft, pixelTop, pixelLeft + pixelWidth, pixelTop + pixelHeight);
                 EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr dc, ref MonitorRect r, IntPtr data) =>
                 {
-                    screens.Add(new WindowPlace.Screen(left + (r.Left - pixelLeft) * scaleX, top + (r.Top - pixelTop) * scaleY,
-                        left + (r.Right - pixelLeft) * scaleX, top + (r.Bottom - pixelTop) * scaleY));
+                    screens.Add(WindowPlace.InUnits(new WindowPlace.Screen(r.Left, r.Top, r.Right, r.Bottom), allPixels, all));
                     return true;
                 }, IntPtr.Zero);
             }
@@ -288,7 +289,7 @@ public partial class MainWindow : ThemedWindow
         {
             screens.Clear();
         }
-        return screens.Count > 0 ? screens : [new WindowPlace.Screen(left, top, left + width, top + height)];
+        return screens.Count > 0 ? screens : [all];
     }
 
     private const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
@@ -613,9 +614,43 @@ internal static class WindowPlace
     internal static bool IsOnScreen(double left, double top, IReadOnlyCollection<Screen> screens)
     {
         double x1 = left + 50, y1 = top + 50, x2 = left + 100, y2 = top + 100;
-        // Screens do not overlap, so the parts of the square each one shows add up to the whole when it is shown.
-        double shown = screens.Sum(s => Math.Max(0, Math.Min(x2, s.Right) - Math.Max(x1, s.Left))
-            * Math.Max(0, Math.Min(y2, s.Bottom) - Math.Max(y1, s.Top)));
-        return shown >= 50 * 50 - 1e-6;
+        return IsShown(new Screen(x1, y1, x2, y2), screens);
     }
+
+    internal readonly record struct Place(double Left, double Top, double Width, double Height);
+
+    /// <summary>The place as saved when the screens show all of the window. Otherwise it moves onto the screen that shows
+    /// most of it, or to the middle of the main screen when its title bar is out of reach, and shrinks to that screen.</summary>
+    internal static Place Fit(double left, double top, double width, double height, IReadOnlyCollection<Screen> screens)
+    {
+        var window = new Screen(left, top, left + width, top + height);
+        if (IsShown(window, screens))
+            return new Place(left, top, width, height);
+
+        bool reachable = IsOnScreen(left, top, screens);
+        // The main screen is the one that holds the origin.
+        Screen home = reachable
+            ? screens.MaxBy(s => Overlap(window, s))
+            : screens.OrderByDescending(s => s is { Left: <= 0, Top: <= 0, Right: > 0, Bottom: > 0 }).First();
+        double fitWidth = Math.Min(width, home.Right - home.Left), fitHeight = Math.Min(height, home.Bottom - home.Top);
+        double lastLeft = home.Right - fitWidth, lastTop = home.Bottom - fitHeight;
+        return reachable
+            ? new Place(Math.Max(home.Left, Math.Min(left, lastLeft)), Math.Max(home.Top, Math.Min(top, lastTop)), fitWidth, fitHeight)
+            : new Place((home.Left + lastLeft) / 2, (home.Top + lastTop) / 2, fitWidth, fitHeight);
+    }
+
+    /// <summary>A screen in window units, from its pixels and the rectangle around all screens in both.</summary>
+    internal static Screen InUnits(Screen pixels, Screen allPixels, Screen all)
+    {
+        double scaleX = (all.Right - all.Left) / (allPixels.Right - allPixels.Left), scaleY = (all.Bottom - all.Top) / (allPixels.Bottom - allPixels.Top);
+        return new Screen(all.Left + (pixels.Left - allPixels.Left) * scaleX, all.Top + (pixels.Top - allPixels.Top) * scaleY,
+            all.Left + (pixels.Right - allPixels.Left) * scaleX, all.Top + (pixels.Bottom - allPixels.Top) * scaleY);
+    }
+
+    // Screens do not overlap, so the parts of the rectangle each one shows add up to the whole when it is shown.
+    private static bool IsShown(Screen part, IReadOnlyCollection<Screen> screens) =>
+        screens.Sum(s => Overlap(part, s)) >= (part.Right - part.Left) * (part.Bottom - part.Top) - 1e-3;
+
+    private static double Overlap(Screen a, Screen b) =>
+        Math.Max(0, Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left)) * Math.Max(0, Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top));
 }
