@@ -37,15 +37,25 @@ public partial class MainWindow
         if (ActiveEditor is not { } ed)
             return false;
 
-        var comparison = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        if (ed.SelectionLength > 0 && string.Equals(ed.SelectedText, search, comparison))
+        int index = ReplaceNextIn(ed, search, replace, matchCase, wrapAround, searchDown);
+        if (index < 0)
+            return false;
+
+        ScrollSelectionIntoView(index);
+        return true;
+    }
+
+    /// <summary>Replaces the selection only when it is the search text, then selects the next match; returns where that starts, or -1.</summary>
+    internal static int ReplaceNextIn(TextEditor ed, string search, string replace, bool matchCase, bool wrapAround, bool searchDown)
+    {
+        if (ed.SelectionLength > 0 && TextSearch.IsMatch(ed.SelectedText, search, matchCase))
         {
             int start = ed.SelectionStart;
             ed.SelectedText = replace;
             ed.Select(start, replace.Length);
         }
 
-        return DoFind(searchDown);
+        return string.IsNullOrEmpty(search) ? -1 : SelectNext(ed, search, matchCase, wrapAround, searchDown);
     }
 
     public int ReplaceAll(string search, string replace, bool matchCase) =>
@@ -83,19 +93,27 @@ public partial class MainWindow
         if (string.IsNullOrEmpty(_searchText) || ActiveEditor is not { } ed)
             return false;
 
+        int index = SelectNext(ed, _searchText, _matchCase, _wrapAround, searchDown);
+        if (index < 0)
+            return false;
+
+        ScrollSelectionIntoView(index);
+        return true;
+    }
+
+    /// <summary>Selects the next match from the selection; returns where it starts, or -1 when there is none.</summary>
+    internal static int SelectNext(TextEditor ed, string search, bool matchCase, bool wrapAround, bool searchDown)
+    {
         string text = ed.Text;
 
         // Searching down resumes after the current selection so repeated F3
         // advances; searching up starts just before it, for the same reason.
         int from = searchDown ? ed.SelectionStart + ed.SelectionLength : ed.SelectionStart - 1;
-        int index = TextSearch.FindNext(text, _searchText, from, searchDown, _matchCase, _wrapAround);
+        int index = TextSearch.FindNext(text, search, from, searchDown, matchCase, wrapAround);
 
-        if (index < 0)
-            return false;
-
-        ed.Select(index, _searchText.Length);
-        ScrollSelectionIntoView(index);
-        return true;
+        if (index >= 0)
+            ed.Select(index, search.Length);
+        return index;
     }
 
     private void ScrollSelectionIntoView(int charIndex) => Active?.View.ScrollIntoView(charIndex);
