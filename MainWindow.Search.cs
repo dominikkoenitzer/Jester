@@ -327,6 +327,7 @@ public partial class MainWindow
                         Line = i + 1,
                         Column = col + 1,
                         Length = search.Length,
+                        Text = lines[i].Substring(col, search.Length),
                         Location = $"{Path.GetFileName(file)}:{i + 1}",
                         Preview = PreviewOf(lines[i], col),
                     });
@@ -418,19 +419,11 @@ public partial class MainWindow
         if (tab.Editor is not { } ed)
             return;
 
-        int index = CharIndexOf(ed.Text, result.Line, result.Column);
-        ed.Select(index, Math.Min(result.Length, Math.Max(0, ed.Document.TextLength - index)));
+        // The tab may hold edits the file on disk has not, so only the hit's own text is selected.
+        var (index, length) = TextSearch.LocateHit(ed.Text, result.Line, result.Column, result.Text);
+        ed.Select(index, length);
         ScrollSelectionIntoView(index);
         ed.Focus();
-    }
-
-    private static int CharIndexOf(string text, int line, int column)
-    {
-        int current = 1, index = 0;
-        while (current < line && index < text.Length)
-            if (IsLineBreak(text, index++))
-                current++;
-        return Math.Min(index + (column - 1), text.Length);
     }
 
     private void CloseFindResults_Click(object sender, RoutedEventArgs e) => CloseFindResults();

@@ -95,4 +95,50 @@ internal static class TextSearch
 
         return count > 0 ? (builder.ToString(), count) : (text, 0);
     }
+
+    /// <summary>How many lines above or below its line a moved hit is looked for; one further away is not where the person chose.</summary>
+    public const int HitReach = 100;
+
+    /// <summary>Where the hit found at a 1-based line and column is in a changed text: on the nearest line holding it within <see cref="HitReach"/>, else only a caret.</summary>
+    public static (int Start, int Length) LocateHit(string text, int line, int column, string hit)
+    {
+        // Each line's start and end, its break left out; a break is LF, CRLF or a CR alone, as the search read them.
+        var starts = new List<int> { 0 };
+        var ends = new List<int>();
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n' || (text[i] == '\r' && (i + 1 == text.Length || text[i + 1] != '\n')))
+            {
+                ends.Add(i > 0 && text[i] == '\n' && text[i - 1] == '\r' ? i - 1 : i);
+                starts.Add(i + 1);
+            }
+        }
+        ends.Add(text.Length);
+
+        int at = Math.Clamp(line - 1, 0, starts.Count - 1);
+        int caret = line - 1 < starts.Count ? Math.Min(starts[at] + Math.Max(0, column - 1), ends[at]) : text.Length;
+        if (hit.Length == 0)
+            return (caret, 0);
+
+        for (int distance = 0; distance <= HitReach && distance < starts.Count; distance++)
+        {
+            int best = -1;
+            for (int side = 0; side < (distance == 0 ? 1 : 2); side++)
+            {
+                int near = side == 0 ? at - distance : at + distance;
+                if (near < 0 || near >= starts.Count)
+                    continue;
+                for (int found = text.IndexOf(hit, starts[near], ends[near] - starts[near], StringComparison.Ordinal);
+                     found >= 0;
+                     found = found + 1 < ends[near] ? text.IndexOf(hit, found + 1, ends[near] - found - 1, StringComparison.Ordinal) : -1)
+                {
+                    if (best < 0 || Math.Abs(found - caret) < Math.Abs(best - caret))
+                        best = found;
+                }
+            }
+            if (best >= 0)
+                return (best, hit.Length);
+        }
+        return (caret, 0);
+    }
 }

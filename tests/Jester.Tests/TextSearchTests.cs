@@ -234,4 +234,76 @@ public class TextSearchTests
         Assert.Equal("one tiger\ntwo tiger\nthree tiger\nfour", document.Text);
         Assert.Equal(after, caret);
     }
+
+    // ------------------------------------------------------ Find in Files hits
+
+    [Fact]
+    public void AHitInAnUnchangedTextIsSelectedWhereTheSearchFoundIt()
+    {
+        Assert.Equal((10, 4), TextSearch.LocateHit("one\r\ntwo\r\nfour five", 3, 1, "four"));
+    }
+
+    [Fact]
+    public void LinesAddedAboveTheHitMoveTheSelectionToTheHit()
+    {
+        // The search found "beta" on line 1; two lines typed above it, not yet saved, pushed it to line 3.
+        string text = "new one\nnew two\nalpha beta gamma\n";
+
+        var (start, length) = TextSearch.LocateHit(text, 1, 7, "beta");
+
+        Assert.Equal("beta", text.Substring(start, length));
+        Assert.Equal(text.IndexOf("beta", StringComparison.Ordinal), start);
+    }
+
+    [Fact]
+    public void AHitThatMovedIsTakenFromTheNearestLineThatHoldsIt()
+    {
+        string text = "Beta far up\nx\nx\nx\nadded\nalpha Beta\nx\nx\nx\nx\nBeta far down";
+
+        var (start, length) = TextSearch.LocateHit(text, 5, 7, "Beta");
+
+        Assert.Equal((text.IndexOf("alpha Beta", StringComparison.Ordinal) + 6, 4), (start, length));
+    }
+
+    [Fact]
+    public void AHitThatIsGoneFromItsLineIsNotTakenFromFarAway()
+    {
+        // Line 1 no longer holds the word; the same word much further down is other text.
+        string text = "alpha\n" + string.Concat(Enumerable.Repeat("x\n", TextSearch.HitReach)) + "beta";
+
+        Assert.Equal((5, 0), TextSearch.LocateHit(text, 1, 7, "beta"));
+        Assert.Equal((text.Length - 4, 4), TextSearch.LocateHit(text, 2, 1, "beta"));
+    }
+
+    [Fact]
+    public void AHitInAnotherCaseIsNotTheHit()
+    {
+        // The search ignored case and found "Beta" on disk; the tab now holds "beta" there, which is other text.
+        Assert.Equal(0, TextSearch.LocateHit("alpha beta", 1, 7, "Beta").Length);
+    }
+
+    [Fact]
+    public void AHitThatIsGoneOnlyPlacesTheCaret()
+    {
+        string text = "first line\nsecond line\n";
+
+        var (start, length) = TextSearch.LocateHit(text, 2, 8, "word");
+
+        Assert.Equal(0, length);
+        Assert.Equal(text.IndexOf("second", StringComparison.Ordinal) + 7, start);
+    }
+
+    [Fact]
+    public void AHitPastTheEndOfAShorterLineLeavesTheCaretOnThatLine()
+    {
+        // The line was cut short and its column now lies beyond it; the next line holds other text.
+        Assert.Equal((2, 0), TextSearch.LocateHit("ab\nxyz", 1, 6, "qq"));
+    }
+
+    [Fact]
+    public void AHitOnALineThatIsGoneOnlyPlacesTheCaretAtTheEnd()
+    {
+        Assert.Equal((3, 0), TextSearch.LocateHit("one", 9, 1, "two"));
+        Assert.Equal((0, 0), TextSearch.LocateHit("", 2, 3, "two"));
+    }
 }
