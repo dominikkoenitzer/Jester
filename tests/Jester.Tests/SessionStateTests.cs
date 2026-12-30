@@ -166,6 +166,22 @@ public class SessionStateTests
     }
 
     [Fact]
+    public void OlderEditsThatLoseTheirFileKeepTheirEncoding()
+    {
+        var ansi = Edited(A, "ansi edits");
+        ansi.CodePage = 1252;
+        var utf16 = Edited(A, "utf-16 edits");
+        utf16.CodePage = 1200;
+        utf16.Bom = true;
+
+        var merged = SessionState.Merge(new[] { Session(1, 0, ansi), Session(2, 0, utf16), Session(3, 0, Edited(A, "newest")) });
+
+        Assert.Equal(new int?[] { 1252, 1200, null }, merged.Tabs.Select(t => t.CodePage));
+        Assert.Equal(new[] { false, true, false }, merged.Tabs.Select(t => t.Bom));
+        Assert.Equal(new string?[] { null, null, A }, merged.Tabs.Select(t => t.Path));
+    }
+
+    [Fact]
     public void NoSessionsMeanNoTabs()
     {
         Assert.Empty(SessionState.Merge(Array.Empty<SessionSnapshot>()).Tabs);
