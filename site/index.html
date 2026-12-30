@@ -393,7 +393,7 @@ footer p { margin: 0.3rem 0; }
 <div class="text">
 <p class="label">Encodings</p>
 <h2>Every file keeps its encoding</h2>
-<p>Files open in the encoding they were saved in and are written back the same way, line endings included.</p>
+<p>A file opens in the encoding of its byte-order mark, or as UTF-8 without one, when its bytes are valid in that encoding, and otherwise in an ANSI code page, normally that of the PC; every file is written back the same way, line endings included.</p>
 <p>If a file still looks wrong, File, Reopen with Encoding reads it again in the encoding you pick.</p>
 </div>
 <div class="stage">

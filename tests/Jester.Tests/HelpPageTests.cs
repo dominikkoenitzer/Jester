@@ -22,6 +22,26 @@ public class HelpPageTests
         Assert.Contains(answer, BuiltPage());
     }
 
+    [Fact]
+    public void TheEncodingsFeatureSaysWhichFilesAreRecognisedAndWhatTheRestAreReadAs()
+    {
+        // Detect in MainWindow.Files.cs: the encoding of a byte-order mark, or UTF-8 without one, when the bytes are valid in it, else an ANSI code page.
+        string body = Feature("Encodings");
+
+        Assert.DoesNotContain("open in the encoding they were saved in", body, StringComparison.Ordinal);
+        Assert.Contains("byte-order mark", body, StringComparison.Ordinal);
+        Assert.Contains("valid in that encoding", body, StringComparison.Ordinal);
+        Assert.Contains("ANSI code page", body, StringComparison.Ordinal);
+        Assert.Contains(body, BuiltPage());
+    }
+
+    private static string Feature(string label)
+    {
+        using var page = JsonDocument.Parse(File.ReadAllText(SitePath("page.json")));
+        var entry = page.RootElement.GetProperty("features").EnumerateArray().Single(f => f.GetProperty("label").GetString() == label);
+        return string.Join(" ", entry.GetProperty("body").EnumerateArray().Select(b => b.GetString()).Take(1));
+    }
+
     private static string Faq(string question)
     {
         using var page = JsonDocument.Parse(File.ReadAllText(SitePath("page.json")));
