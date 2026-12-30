@@ -399,12 +399,8 @@ public partial class MainWindow
         _askingAboutDisk = true;
         try
         {
-            foreach (var (tab, look, _) in seen)
+            AskInFront(_docs, seen.Where(s => s.Look == DiskLook.Changed).Select(s => s.Tab), Active, tab => Tabs.SelectedItem = tab, tab =>
             {
-                if (look != DiskLook.Changed || !_docs.Contains(tab))
-                    continue;
-
-                Tabs.SelectedItem = tab;
                 string question = $"{tab.Name} was changed by another program.\n\nReload it?" +
                     (tab.IsDirty ? " Your unsaved text moves to a new tab." : "");
                 if (MessageBox.Show(this, question, AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes
@@ -416,11 +412,32 @@ public partial class MainWindow
                     tab.IsDirty = true;
                     UpdateTitle();
                 }
-            }
+            });
         }
         finally
         {
             _askingAboutDisk = false;
+        }
+    }
+
+    /// <summary>Asks about each of the tabs that is still open, with that tab in front, then brings the tab that was in front
+    /// before back to the front while it is still open, so that typing goes on in the file it went into before.</summary>
+    internal static void AskInFront<T>(IList<T> docs, IEnumerable<T> tabs, T? front, Action<T> select, Action<T> ask) where T : class
+    {
+        try
+        {
+            foreach (var tab in tabs)
+            {
+                if (!docs.Contains(tab))
+                    continue;
+                select(tab);
+                ask(tab);
+            }
+        }
+        finally
+        {
+            if (front is not null && docs.Contains(front))
+                select(front);
         }
     }
 
