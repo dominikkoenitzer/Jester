@@ -414,7 +414,9 @@ public partial class MainWindow
         _askingAboutDisk = true;
         try
         {
-            AskInFront(_docs, seen.Where(s => s.Look == DiskLook.Changed).Select(s => s.Tab), Active, tab => Tabs.SelectedItem = tab, tab =>
+            // Each file is looked at again just before its question, as the answers before it can take long.
+            var asked = seen.Where(s => s.Look == DiskLook.Changed && _docs.Contains(s.Tab) && StillChanged(s.Tab)).Select(s => s.Tab);
+            AskInFront(_docs, asked, Active, tab => Tabs.SelectedItem = tab, tab =>
             {
                 string question = $"{tab.Name} was changed by another program.\n\nReload it?" +
                     (tab.IsDirty ? " Your unsaved text moves to a new tab." : "");
@@ -428,11 +430,25 @@ public partial class MainWindow
                     UpdateTitle();
                 }
             });
+            // A file taken in quietly by its second look can be that of the tab in front.
+            UpdateTitle();
         }
         finally
         {
             _askingAboutDisk = false;
         }
+    }
+
+    /// <summary>Looks at the tab's file again, as a question about it can come long after the first look, by its stamp and the
+    /// hash of the bytes last read or saved, so the tab's text is not copied: true when it is still changed or the look takes
+    /// longer than the patience. A file back as it was, or gone meanwhile, is taken in quietly; one on a drive or share that
+    /// does not answer is left for the next look.</summary>
+    internal static bool StillChanged(DocumentTab tab, FileOps? files = null)
+    {
+        string path = tab.FilePath!;
+        var (read, encoding, hash) = (tab.Disk, tab.Encoding, tab.Hash);
+        var (look, now) = WithinPatience([() => LookAt(path, read, null, encoding, hash, files)])[0] ?? (DiskLook.Changed, (DiskStamp?)null);
+        return !TakeQuietly(tab, look, now);
     }
 
     /// <summary>Asks about each of the tabs that is still open, with that tab in front, then brings the tab that was in front
