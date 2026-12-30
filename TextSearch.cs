@@ -56,6 +56,10 @@ internal static class TextSearch
         return found;
     }
 
+    /// <summary>Whether the selected text is the search term, so that Replace may overwrite it.</summary>
+    public static bool IsMatch(string selected, string search, bool matchCase) =>
+        string.Equals(selected, search, matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Replaces every occurrence of <paramref name="search"/>.
     /// </summary>
