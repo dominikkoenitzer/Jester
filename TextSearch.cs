@@ -59,12 +59,14 @@ internal static class TextSearch
     /// <summary>
     /// Replaces every occurrence of <paramref name="search"/>.
     /// </summary>
+    /// <param name="starts">When given, receives where each match started in the old text.</param>
     /// <returns>The rewritten text and how many replacements were made.</returns>
     public static (string Text, int Count) ReplaceAll(
         string text,
         string search,
         string replace,
-        bool matchCase)
+        bool matchCase,
+        List<int>? starts = null)
     {
         if (string.IsNullOrEmpty(search) || string.IsNullOrEmpty(text))
             return (text, 0);
@@ -84,6 +86,7 @@ internal static class TextSearch
 
             builder.Append(text, index, found - index);
             builder.Append(replace);
+            starts?.Add(found);
             // Skip past what was matched, not what was written: replacing "a"
             // with "aa" would otherwise rescan its own output forever.
             index = found + search.Length;

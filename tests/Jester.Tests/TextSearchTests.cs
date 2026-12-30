@@ -1,3 +1,4 @@
+using ICSharpCode.AvalonEdit.Document;
 using Xunit;
 
 namespace Jester.Tests;
@@ -191,5 +192,32 @@ public class TextSearchTests
         var result = TextSearch.ReplaceAll(text, search, replace, true);
         Assert.Equal(text, result.Text);
         Assert.Equal(0, result.Count);
+    }
+
+    // ------------------------------------------------------ replace all, redo
+
+    [Theory]
+    [InlineData(8, 10)]  // At the start of "two", between two matches.
+    [InlineData(5, 9)]   // Inside the first match: after what took its place.
+    [InlineData(28, 34)] // In "four", after the last match.
+    public void ReplaceAllKeepsTheCaretInItsPlaceAndRedoToo(int start, int after)
+    {
+        const string source = "one cat\ntwo cat\nthree cat\nfour";
+        var document = new TextDocument(source);
+        int caret = start;
+        // The editor's caret follows a change this way; Undo puts it back where it was before the edit.
+        document.Changed += (_, e) => caret = e.GetNewOffset(caret, AnchorMovementType.Default);
+
+        Assert.Equal(3, MainWindow.ReplaceAllIn(document, "cat", "tiger", false, caret, out int moved));
+        Assert.Equal("one tiger\ntwo tiger\nthree tiger\nfour", document.Text);
+        Assert.Equal(after, moved);
+
+        document.UndoStack.Undo();
+        Assert.Equal(source, document.Text);
+
+        caret = start;
+        document.UndoStack.Redo();
+        Assert.Equal("one tiger\ntwo tiger\nthree tiger\nfour", document.Text);
+        Assert.Equal(after, caret);
     }
 }

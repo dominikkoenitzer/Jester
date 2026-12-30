@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
+using ICSharpCode.AvalonEdit.Document;
 
 namespace Jester;
 
@@ -50,16 +51,27 @@ public partial class MainWindow
     /// <summary>Replaces every match in the editor's text; returns how many there were.</summary>
     internal static int ReplaceAllIn(TextEditor ed, string search, string replace, bool matchCase)
     {
-        var (replaced, count) = TextSearch.ReplaceAll(ed.Text, search, replace, matchCase);
-
+        int count = ReplaceAllIn(ed.Document, search, replace, matchCase, ed.CaretOffset, out int caret);
         if (count > 0)
-        {
-            // One edit that Undo takes back; setting Text would clear the undo history.
-            int caret = ed.CaretOffset;
-            ed.Document.Replace(0, ed.Document.TextLength, replaced);
-            ed.Select(Math.Min(caret, replaced.Length), 0);
-        }
+            ed.Select(caret, 0);
+        return count;
+    }
 
+    /// <summary>Replaces every match in the document; <paramref name="newCaret"/> is where the caret's place in the text went.</summary>
+    internal static int ReplaceAllIn(TextDocument document, string search, string replace, bool matchCase, int caret, out int newCaret)
+    {
+        var starts = new List<int>();
+        var (replaced, count) = TextSearch.ReplaceAll(document.Text, search, replace, matchCase, starts);
+        newCaret = caret;
+        if (count == 0)
+            return 0;
+
+        // One edit that Undo takes back (setting Text would clear the history), mapped match by match so the caret keeps its place.
+        var map = new OffsetChangeMap();
+        for (int i = 0; i < starts.Count; i++)
+            map.Add(new OffsetChangeMapEntry(starts[i] + i * (replace.Length - search.Length), search.Length, replace.Length));
+        document.Replace(0, document.TextLength, replaced, map);
+        newCaret = map.GetNewOffset(caret, AnchorMovementType.Default);
         return count;
     }
 

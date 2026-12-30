@@ -244,4 +244,19 @@ public class EditorEditsTests
         Assert.Equal("a cat, a Cat, a CAT", ed.Text);
         Assert.False(ed.CanUndo);
     });
+
+    [Fact]
+    public void ReplaceAllAndItsRedoKeepTheCaretInItsPlace() => StaThread.Run(() =>
+    {
+        var ed = new EditorView().Editor;
+        ed.Text = "one cat\ntwo cat\nthree cat\nfour";
+        ed.Select(8, 0); // At the start of "two".
+
+        Assert.Equal(3, MainWindow.ReplaceAllIn(ed, "cat", "tiger", matchCase: false));
+        Assert.Equal(10, ed.CaretOffset);
+        Assert.True(ed.Undo());
+        Assert.Equal(8, ed.CaretOffset);
+        Assert.True(ed.Redo());
+        Assert.Equal(10, ed.CaretOffset);
+    });
 }
