@@ -29,12 +29,14 @@ internal static class PdfExporter
     // Guards the global glyph check, which the probe for missing letters turns on for a moment.
     private static readonly object GlyphCheck = new();
 
-    /// <summary>Writes the PDF; true when the font lacks a character of the text or title, which the PDF then shows as a box or a blank.</summary>
-    public static bool Export(string path, string text, string documentTitle, string fontFamily, double fontSizePoints) =>
-        Export(path, text, documentTitle, fontFamily, fontSizePoints, FileOps.Real);
+    /// <summary>Writes the PDF, its text bold or italic as the editor's; true when the font lacks a character of the text or title,
+    /// which the PDF then shows as a box or a blank.</summary>
+    public static bool Export(string path, string text, string documentTitle, string fontFamily, double fontSizePoints,
+        bool bold = false, bool italic = false) =>
+        Export(path, text, documentTitle, fontFamily, fontSizePoints, FileOps.Real, bold, italic);
 
     internal static bool Export(string path, string text, string documentTitle, string fontFamily, double fontSizePoints,
-        FileOps files)
+        FileOps files, bool bold = false, bool italic = false)
     {
         string family = string.IsNullOrWhiteSpace(fontFamily) ? "Consolas" : fontFamily;
         float size = (float)Math.Clamp(fontSizePoints, 6, 24);
@@ -61,7 +63,7 @@ internal static class PdfExporter
                 page.Content().PaddingVertical(10).Column(column =>
                 {
                     foreach (string line in lines)
-                        column.Item().Text(line.Length == 0 ? " " : line);
+                        Styled(column.Item().Text(line.Length == 0 ? " " : line), bold, italic);
                 });
 
                 page.Footer().AlignCenter().Text(t =>
@@ -95,7 +97,16 @@ internal static class PdfExporter
             throw new FontNotForPdfException(family, ex);
         }
 
-        return Lacks(documentTitle, lines, family, size);
+        return Lacks(documentTitle, lines, family, size, bold, italic);
+    }
+
+    // The body text in the editor's style; the heading and the page numbers keep their own.
+    private static void Styled(TextBlockDescriptor text, bool bold, bool italic)
+    {
+        if (bold)
+            text.Bold();
+        if (italic)
+            text.Italic();
     }
 
     // Whether QuestPDF finds the family among its own and the installed fonts; WPF lists some it does not, such as its composite fonts.
@@ -135,7 +146,7 @@ internal static class PdfExporter
 
     /// <summary>Whether the font lacks a character of the title or lines: each distinct character once, in the face it is drawn in,
     /// laid out with QuestPDF's glyph check on.</summary>
-    private static bool Lacks(string title, string[] lines, string family, float size)
+    private static bool Lacks(string title, string[] lines, string family, float size, bool bold, bool italic)
     {
         string titleSample = Distinct([title]);
         string textSample = Distinct(lines);
@@ -149,7 +160,7 @@ internal static class PdfExporter
                 if (titleSample.Length > 0)
                     column.Item().Text(titleSample).SemiBold().FontSize(size + 2);
                 if (textSample.Length > 0)
-                    column.Item().Text(textSample);
+                    Styled(column.Item().Text(textSample), bold, italic);
             });
         }));
 

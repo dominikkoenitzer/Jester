@@ -1331,7 +1331,7 @@ public partial class MainWindow
         try
         {
             string title = tab.FilePath is null ? tab.UntitledName : Path.GetFileName(tab.FilePath);
-            lacking = PdfExporter.Export(dialog.FileName, tab.Editor.Text, title, _fontFamily.Source, _baseFontSizePoints);
+            lacking = PdfExporter.Export(dialog.FileName, tab.Editor.Text, title, _fontFamily.Source, _baseFontSizePoints, _bold, _italic);
         }
         catch (Exception ex)
         {
