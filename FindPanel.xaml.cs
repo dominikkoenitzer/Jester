@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 
@@ -56,7 +57,13 @@ public partial class FindPanel : UserControl
     }
 
     /// <summary>A short note under the boxes, such as "No results".</summary>
-    public void ShowStatus(string text) => StatusText.Text = text;
+    public void ShowStatus(string text)
+    {
+        StatusText.Text = text;
+        // The focus stays in the box, so a screen reader hears the note only when it is told; the same note again too.
+        if (text.Length > 0 && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            UIElementAutomationPeer.CreatePeerForElement(StatusText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
 
     private void Find(bool searchDown)
     {

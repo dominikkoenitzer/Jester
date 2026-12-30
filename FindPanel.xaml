@@ -66,6 +66,7 @@
 
             <DockPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="4" Margin="2,10,2,0">
                 <TextBlock x:Name="StatusText" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="12"
+                           AutomationProperties.LiveSetting="Polite"
                            Foreground="{DynamicResource MutedTextBrush}" />
                 <StackPanel Orientation="Horizontal">
                     <CheckBox x:Name="MatchCaseBox" Content="Match case" Margin="0,0,18,0" FontSize="12.5"

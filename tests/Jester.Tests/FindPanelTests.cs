@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using ICSharpCode.AvalonEdit;
 using Xunit;
 
@@ -61,5 +62,13 @@ public class FindPanelTests
 
         Assert.False(MainWindow.ReportInFindPanel(bar, found: false));
         Assert.Equal("", bar.StatusText.Text);
+    });
+
+    [Fact]
+    public void AScreenReaderIsToldTheNoteUnderTheBoxes() => StaThread.Run(() =>
+    {
+        var bar = new FindPanel();
+
+        Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(bar.StatusText));
     });
 }
