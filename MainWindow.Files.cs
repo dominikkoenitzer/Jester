@@ -1120,8 +1120,14 @@ public partial class MainWindow
     internal static string SaveFailure(string path, Exception ex) =>
         WriteFailure(path, ex) ?? $"Could not save {DisplayName(path)}.";
 
+    /// <summary>What a finished export says, also when the font lacked characters that the PDF shows as boxes.</summary>
+    internal static string ExportDone(bool lacking, string family) =>
+        (lacking ? $"PDF exported, but some characters are not in the font {family}, so the PDF shows boxes or blanks in their place."
+            : "PDF exported successfully.") + "\n\nOpen it now?";
+
     internal static string ExportFailure(string path, Exception ex) =>
-        WriteFailure(path, ex) ?? $"Could not export {DisplayName(path)}.";
+        ex is FontNotForPdfException font ? $"Could not export {DisplayName(path)}, because the PDF cannot use the font {font.Family}."
+            : WriteFailure(path, ex) ?? $"Could not export {DisplayName(path)}.";
 
     private static string? WriteFailure(string path, Exception ex)
     {
@@ -1240,10 +1246,11 @@ public partial class MainWindow
         if (dialog.ShowDialog(this) != true)
             return;
 
+        bool lacking;
         try
         {
             string title = tab.FilePath is null ? tab.UntitledName : Path.GetFileName(tab.FilePath);
-            PdfExporter.Export(dialog.FileName, tab.Editor.Text, title, _fontFamily.Source, _baseFontSizePoints);
+            lacking = PdfExporter.Export(dialog.FileName, tab.Editor.Text, title, _fontFamily.Source, _baseFontSizePoints);
         }
         catch (Exception ex)
         {
@@ -1252,8 +1259,8 @@ public partial class MainWindow
             return;
         }
 
-        var open = MessageBox.Show(this, "PDF exported successfully.\n\nOpen it now?",
-            AppName, MessageBoxButton.YesNo, MessageBoxImage.Information);
+        var open = MessageBox.Show(this, ExportDone(lacking, _fontFamily.Source),
+            AppName, MessageBoxButton.YesNo, lacking ? MessageBoxImage.Warning : MessageBoxImage.Information);
         if (open != MessageBoxResult.Yes)
             return;
 

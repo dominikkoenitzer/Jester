@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using Xunit;
 
 namespace Jester.Tests;
@@ -92,5 +93,32 @@ public class ByteOrderTests : IDisposable
 
         Assert.Equal("Notes", text);
         Assert.Equal("utf-16le", MainWindow.EncodingKey(encoding));
+    }
+
+    [Fact]
+    public void ATabOfAnOlderSessionThatKeptNoCodePageKeepsTheMarkOfItsFile()
+    {
+        string path = Path.Combine(_dir, "a.txt");
+        File.WriteAllBytes(path, [0xEF, 0xBB, 0xBF, (byte)'h', (byte)'i']);
+        var stamp = DiskStamp.Of(path)!;
+        var stored = JsonSerializer.Deserialize<SessionTab>($$"""
+            { "Path": {{JsonSerializer.Serialize(path)}}, "Caret": 0,
+              "Disk": { "LastWriteUtcTicks": {{stamp.LastWriteUtcTicks}}, "Length": {{stamp.Length}} } }
+            """)!;
+
+        var (text, encoding) = MainWindow.ReadStored(path, stored, out _);
+
+        Assert.Equal("hi", text);
+        Assert.Equal(Encoding.UTF8.Preamble.ToArray(), encoding.GetPreamble());
+    }
+
+    [Fact]
+    public void ATabThatKeptNoCodePageStillKeepsNoneOnceWrittenAgain()
+    {
+        var stored = JsonSerializer.Deserialize<SessionTab>("""{ "Path": "a.txt", "Caret": 0, "Disk": { "Length": 5 } }""")!;
+
+        var again = JsonSerializer.Deserialize<SessionTab>(JsonSerializer.Serialize(stored.WithoutTime()))!;
+
+        Assert.Null(SessionState.KeptEncoding(again, new DiskStamp(0, 5)));
     }
 }

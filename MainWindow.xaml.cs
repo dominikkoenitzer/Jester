@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -246,11 +247,14 @@ public partial class MainWindow : ThemedWindow
         Width = Math.Max(MinWidth, _settings.WindowWidth);
         Height = Math.Max(MinHeight, _settings.WindowHeight);
 
-        if (_settings.WindowLeft is double left && _settings.WindowTop is double top && IsOnScreen(left, top))
+        if (_settings.WindowLeft is double left && _settings.WindowTop is double top)
         {
+            var place = WindowPlace.Fit(left, top, Width, Height, Screens());
             WindowStartupLocation = WindowStartupLocation.Manual;
-            Left = left;
-            Top = top;
+            Left = place.Left;
+            Top = place.Top;
+            Width = place.Width;
+            Height = place.Height;
         }
 
         if (_settings.WindowMaximized)
@@ -260,21 +264,51 @@ public partial class MainWindow : ThemedWindow
         }
     }
 
-    private static bool IsOnScreen(double left, double top)
+    // Each screen in the units of SystemParameters, or the rectangle around all of them when they cannot be listed.
+    private static List<WindowPlace.Screen> Screens()
     {
-        double minX = SystemParameters.VirtualScreenLeft;
-        double minY = SystemParameters.VirtualScreenTop;
-        double maxX = minX + SystemParameters.VirtualScreenWidth;
-        double maxY = minY + SystemParameters.VirtualScreenHeight;
-        return left >= minX - 50 && top >= minY - 50 && left <= maxX - 100 && top <= maxY - 100;
+        double left = SystemParameters.VirtualScreenLeft, top = SystemParameters.VirtualScreenTop;
+        double width = SystemParameters.VirtualScreenWidth, height = SystemParameters.VirtualScreenHeight;
+        var all = new WindowPlace.Screen(left, top, left + width, top + height);
+        var screens = new List<WindowPlace.Screen>();
+        try
+        {
+            int pixelLeft = GetSystemMetrics(SM_XVIRTUALSCREEN), pixelTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            int pixelWidth = GetSystemMetrics(SM_CXVIRTUALSCREEN), pixelHeight = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            if (pixelWidth > 0 && pixelHeight > 0)
+            {
+                var allPixels = new WindowPlace.Screen(pixelLeft, pixelTop, pixelLeft + pixelWidth, pixelTop + pixelHeight);
+                EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr dc, ref MonitorRect r, IntPtr data) =>
+                {
+                    screens.Add(WindowPlace.InUnits(new WindowPlace.Screen(r.Left, r.Top, r.Right, r.Bottom), allPixels, all));
+                    return true;
+                }, IntPtr.Zero);
+            }
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        {
+            screens.Clear();
+        }
+        return screens.Count > 0 ? screens : [all];
     }
+
+    private const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorRect { public int Left; public int Top; public int Right; public int Bottom; }
+
+    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr dc, ref MonitorRect rect, IntPtr data);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 
     private void RestoreSession()
     {
-        var commandLineFiles = Environment.GetCommandLineArgs()
-            .Skip(1)
-            .Where(a => !a.StartsWith('-') && !a.StartsWith('/'))
-            .ToList();
+        var commandLineFiles = CommandLineFiles(Environment.GetCommandLineArgs());
 
         // The stored session has every tab, unsaved ones included. Until one was ever
         // written, the saved files listed in settings.json are the session.
@@ -379,6 +413,10 @@ public partial class MainWindow : ThemedWindow
     /// <summary>Whether the file at the path is one of those waiting for the question, under any of its names.</summary>
     internal static bool Waiting(IEnumerable<string> waiting, string path) =>
         waiting.Any(file => FileIdentity.Of([file, path]) is var ids && FileIdentity.Same(file, ids[0], path, ids[1]));
+
+    /// <summary>The files named on the command line: every argument after the program, as Jester has no flags; a name
+    /// may start with a dash, and a path with a slash is one from the root of the current drive.</summary>
+    internal static List<string> CommandLineFiles(IReadOnlyList<string> args) => args.Skip(1).ToList();
 
     /// <summary>The command-line file that gets the focus: the last one, or before it the last one not still
     /// waiting for its question, so that a no leaves the tab that was active. Null for an invalid path.</summary>
@@ -564,4 +602,55 @@ public partial class MainWindow : ThemedWindow
         SaveSettings();
         _findInFilesWindow?.Close();
     }
+}
+
+/// <summary>Where a window may come back, without a window.</summary>
+internal static class WindowPlace
+{
+    internal readonly record struct Screen(double Left, double Top, double Right, double Bottom);
+
+    /// <summary>Whether a window whose upper left corner is here can be seen and taken by its title bar: the square from 50
+    /// to 100 past the corner lies on the screens together. The rectangle around screens of different size has corners none shows.</summary>
+    internal static bool IsOnScreen(double left, double top, IReadOnlyCollection<Screen> screens)
+    {
+        double x1 = left + 50, y1 = top + 50, x2 = left + 100, y2 = top + 100;
+        return IsShown(new Screen(x1, y1, x2, y2), screens);
+    }
+
+    internal readonly record struct Place(double Left, double Top, double Width, double Height);
+
+    /// <summary>The place as saved when the screens show all of the window. Otherwise it moves onto the screen that shows
+    /// most of it, or to the middle of the main screen when its title bar is out of reach, and shrinks to that screen.</summary>
+    internal static Place Fit(double left, double top, double width, double height, IReadOnlyCollection<Screen> screens)
+    {
+        var window = new Screen(left, top, left + width, top + height);
+        if (IsShown(window, screens))
+            return new Place(left, top, width, height);
+
+        bool reachable = IsOnScreen(left, top, screens);
+        // The main screen is the one that holds the origin.
+        Screen home = reachable
+            ? screens.MaxBy(s => Overlap(window, s))
+            : screens.OrderByDescending(s => s is { Left: <= 0, Top: <= 0, Right: > 0, Bottom: > 0 }).First();
+        double fitWidth = Math.Min(width, home.Right - home.Left), fitHeight = Math.Min(height, home.Bottom - home.Top);
+        double lastLeft = home.Right - fitWidth, lastTop = home.Bottom - fitHeight;
+        return reachable
+            ? new Place(Math.Max(home.Left, Math.Min(left, lastLeft)), Math.Max(home.Top, Math.Min(top, lastTop)), fitWidth, fitHeight)
+            : new Place((home.Left + lastLeft) / 2, (home.Top + lastTop) / 2, fitWidth, fitHeight);
+    }
+
+    /// <summary>A screen in window units, from its pixels and the rectangle around all screens in both.</summary>
+    internal static Screen InUnits(Screen pixels, Screen allPixels, Screen all)
+    {
+        double scaleX = (all.Right - all.Left) / (allPixels.Right - allPixels.Left), scaleY = (all.Bottom - all.Top) / (allPixels.Bottom - allPixels.Top);
+        return new Screen(all.Left + (pixels.Left - allPixels.Left) * scaleX, all.Top + (pixels.Top - allPixels.Top) * scaleY,
+            all.Left + (pixels.Right - allPixels.Left) * scaleX, all.Top + (pixels.Bottom - allPixels.Top) * scaleY);
+    }
+
+    // Screens do not overlap, so the parts of the rectangle each one shows add up to the whole when it is shown.
+    private static bool IsShown(Screen part, IReadOnlyCollection<Screen> screens) =>
+        screens.Sum(s => Overlap(part, s)) >= (part.Right - part.Left) * (part.Bottom - part.Top) - 1e-3;
+
+    private static double Overlap(Screen a, Screen b) =>
+        Math.Max(0, Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left)) * Math.Max(0, Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top));
 }

@@ -33,6 +33,97 @@ public class PdfExportTests : IDisposable
     }
 
     [Fact]
+    public void ALetterTheFontLacksStillGivesAPdf()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+
+        // Hebrew is not in Consolas, and U+0378 is in no font at all.
+        PdfExporter.Export(path, "\u05E9\u05DC\u05D5\u05DD abc\na\u0378b", "a.txt", "Consolas", 11);
+
+        Assert.Equal("%PDF-"u8.ToArray(), File.ReadAllBytes(path)[..5]);
+        Assert.Equal([path], Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public void ALetterTheFontLacksIsReported()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+
+        // U+0378 is in no font at all.
+        bool lacking = PdfExporter.Export(path, "abc\na\u0378b", "a.txt", "Consolas", 11);
+
+        Assert.True(lacking);
+        Assert.Equal("%PDF-"u8.ToArray(), File.ReadAllBytes(path)[..5]);
+    }
+
+    [Fact]
+    public void ALetterOnlyInTheTitleIsReported()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+
+        Assert.True(PdfExporter.Export(path, "abc", "a\u0378.txt", "Consolas", 11));
+    }
+
+    [Fact]
+    public void ATextTheFontHoldsReportsNothingMissing()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+
+        Assert.False(PdfExporter.Export(path, "eins\tzwei\r\n\r\ndrei", "a.txt", "Consolas", 11));
+    }
+
+    [Fact]
+    public void TheExportMessageSaysWhenLettersAreMissing()
+    {
+        Assert.Equal("PDF exported successfully.\n\nOpen it now?", MainWindow.ExportDone(lacking: false, "Consolas"));
+        Assert.Contains("not in the font Consolas", MainWindow.ExportDone(lacking: true, "Consolas"));
+        Assert.EndsWith("\n\nOpen it now?", MainWindow.ExportDone(lacking: true, "Consolas"));
+    }
+
+    [Theory]
+    [InlineData("\tx", "    x")]
+    [InlineData("\t\tx\n  \ty", "        x\n    y")]
+    [InlineData("ab\tc\td", "ab  c   d")]
+    [InlineData("abcd\te", "abcd    e")]
+    public void ATabIndentsToTheEditorsTabStops(string tabs, string blanks)
+    {
+        string a = Path.Combine(_dir, "tabs.pdf");
+        string b = Path.Combine(_dir, "blanks.pdf");
+
+        PdfExporter.Export(a, tabs, "a.txt", "Consolas", 11);
+        PdfExporter.Export(b, blanks, "a.txt", "Consolas", 11);
+
+        Assert.Equal(File.ReadAllBytes(b), File.ReadAllBytes(a));
+    }
+
+    [Fact]
+    public void AFontThePdfCannotUseIsNamed()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+        byte[] old = "%PDF-1.7 old"u8.ToArray();
+        File.WriteAllBytes(path, old);
+
+        var ex = Record.Exception(() => PdfExporter.Export(path, "text", "a.txt", "Global Monospace", 11));
+
+        Assert.NotNull(ex);
+        Assert.Equal("Could not export a.pdf, because the PDF cannot use the font Global Monospace.", MainWindow.ExportFailure(path, ex));
+        Assert.Equal(old, File.ReadAllBytes(path));
+        Assert.Equal([path], Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public void TheTextAfterANulCharacterIsInThePdf()
+    {
+        string cut = Path.Combine(_dir, "cut.pdf");
+        string whole = Path.Combine(_dir, "whole.pdf");
+
+        PdfExporter.Export(cut, "abc\0", "a.txt", "Consolas", 11);
+        PdfExporter.Export(whole, "abc\0def", "a.txt", "Consolas", 11);
+
+        Assert.NotEqual(File.ReadAllBytes(cut), File.ReadAllBytes(whole));
+    }
+
+    [Fact]
     public void ARenderThatFailsLeavesTheOldPdfAsItWas()
     {
         string path = Path.Combine(_dir, "a.pdf");

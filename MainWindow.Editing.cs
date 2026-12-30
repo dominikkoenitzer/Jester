@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
+using ICSharpCode.AvalonEdit.Document;
 
 namespace Jester;
 
@@ -50,10 +51,20 @@ public partial class MainWindow
         string before = indent ? tab.View.Read(lineStart, start - lineStart) : "";
         string lineBreak = LineBreakAt(lines.LineEnding, before, before.Length, indent);
 
-        ed.SelectedText = lineBreak;
-        ed.Select(start + lineBreak.Length, 0);
+        ed.Select(PutLineBreak(ed.Document, start, ed.SelectionLength, lineBreak), 0);
         ed.TextArea.Caret.BringCaretToView();
         e.Handled = true;
+    }
+
+    /// <summary>Puts Enter's break in place of the selection, before lone CRs just ahead so an LF cannot make a CRLF of one; returns the caret.</summary>
+    internal static int PutLineBreak(TextDocument document, int start, int length, string lineBreak)
+    {
+        int at = start, end = start + length;
+        if (lineBreak.StartsWith('\n') && (end == document.TextLength || document.GetCharAt(end) != '\n'))
+            while (at > 0 && document.GetCharAt(at - 1) == '\r')
+                at--;
+        document.Replace(at, end - at, lineBreak + new string('\r', start - at));
+        return start + lineBreak.Length;
     }
 
     /// <summary>What Enter inserts: the document's own line ending, the one the status bar
@@ -84,10 +95,15 @@ public partial class MainWindow
     {
         if (Keyboard.Modifiers == ModifierKeys.Control)
         {
-            StepZoom(e.Delta > 0 ? +0.1 : -0.1);
+            int steps = WheelZoom.Steps(ref _wheelCarry, e.Delta);
+            if (steps != 0)
+                StepZoom(steps * 0.1);
             e.Handled = true;
         }
     }
+
+    // What the wheel turned since its last zoom step.
+    private int _wheelCarry;
 
     // ------------------------------------------------------ Drag & drop support
 
@@ -109,5 +125,22 @@ public partial class MainWindow
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
             foreach (string file in files)
                 OpenFile(file);
+    }
+}
+
+/// <summary>How far a turn of the wheel with Ctrl zooms, without a window.</summary>
+internal static class WheelZoom
+{
+    /// <summary>The zoom steps for one wheel event of <paramref name="delta"/>; <paramref name="carry"/> keeps what the wheel turned since.</summary>
+    internal static int Steps(ref int carry, int delta)
+    {
+        // A turn the other way starts afresh, so what was left of the last one does not hold it back.
+        if ((carry > 0 && delta < 0) || (carry < 0 && delta > 0))
+            carry = 0;
+        carry += delta;
+        // One notch of a mouse wheel is 120; a touchpad sends many smaller parts of it.
+        int steps = carry / Mouse.MouseWheelDeltaForOneLine;
+        carry -= steps * Mouse.MouseWheelDeltaForOneLine;
+        return steps;
     }
 }

@@ -21,6 +21,13 @@ public class StartupFileTests : IDisposable
     }
 
     [Fact]
+    public void AnArgumentWithADashOrASlashIsAFileToo()
+    {
+        Assert.Equal(["-draft.txt", "/temp/a.txt", "b.txt"],
+            MainWindow.CommandLineFiles(["Jester.exe", "-draft.txt", "/temp/a.txt", "b.txt"]));
+    }
+
+    [Fact]
     public void ABinaryFileFromTheCommandLineIsAskedAbout()
     {
         string path = Path.Combine(_dir, "picture.png");

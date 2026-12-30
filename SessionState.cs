@@ -41,7 +41,9 @@ internal sealed class SessionTab
     public string? Text { get; set; }
 
     public int Caret { get; set; }
-    public int CodePage { get; set; } = 65001;
+    /// <summary>The code page of the file or text; null in a tab of an older session that kept none, whose file is then detected afresh.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CodePage { get; set; }
     public bool Bom { get; set; }
     public DiskStamp? Disk { get; set; }
 
@@ -239,9 +241,9 @@ internal static class SessionState
     /// file reopened in another encoding keeps it for as long as the file is unchanged on disk. Without a time, the
     /// length only says that it may be: the hash of the content has the last word once it is read.</summary>
     public static Encoding? KeptEncoding(SessionTab tab, DiskStamp? now) =>
-        tab.Path is not null && !tab.IsDirty && tab.Disk is { } kept && now is not null
+        tab.Path is not null && !tab.IsDirty && tab.CodePage is { } codePage && tab.Disk is { } kept && now is not null
             && (kept == now || (kept.LastWriteUtcTicks == 0 && kept.Length == now.Length && tab.Hash is not null))
-            ? ToEncoding(tab.CodePage, tab.Bom)
+            ? ToEncoding(codePage, tab.Bom)
             : null;
 
     /// <summary>The tab to select once the restored tabs are open, given which of the
