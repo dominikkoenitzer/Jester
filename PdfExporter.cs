@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.IO;
+using QuestPDF.Drawing.Exceptions;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -21,10 +24,14 @@ internal static class PdfExporter
         QuestPDF.Settings.ThrowOnMissingTextGlyphs = false;
     }
 
-    public static void Export(string path, string text, string documentTitle, string fontFamily, double fontSizePoints) =>
+    // Guards the global glyph check, which the probe for missing letters turns on for a moment.
+    private static readonly object GlyphCheck = new();
+
+    /// <summary>Writes the PDF; true when the font lacks a character of the text or title, which the PDF then shows as a box or a blank.</summary>
+    public static bool Export(string path, string text, string documentTitle, string fontFamily, double fontSizePoints) =>
         Export(path, text, documentTitle, fontFamily, fontSizePoints, FileOps.Real);
 
-    internal static void Export(string path, string text, string documentTitle, string fontFamily, double fontSizePoints,
+    internal static bool Export(string path, string text, string documentTitle, string fontFamily, double fontSizePoints,
         FileOps files)
     {
         string family = string.IsNullOrWhiteSpace(fontFamily) ? "Consolas" : fontFamily;
@@ -74,8 +81,69 @@ internal static class PdfExporter
         MainWindow.SafeWrite(path, temp =>
         {
             using var stream = files.Create(temp);
-            document.GeneratePdf(stream);
+            lock (GlyphCheck)
+                document.GeneratePdf(stream);
             stream.Flush(flushToDisk: true);
         }, files);
+
+        return Lacks(documentTitle, lines, family, size);
+    }
+
+    /// <summary>Whether the font lacks a character of the title or lines: each distinct character once, in the face it is drawn in,
+    /// laid out with QuestPDF's glyph check on.</summary>
+    private static bool Lacks(string title, string[] lines, string family, float size)
+    {
+        string titleSample = Distinct([title]);
+        string textSample = Distinct(lines);
+
+        var probe = Document.Create(container => container.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.DefaultTextStyle(t => t.FontFamily(family).FontSize(size));
+            page.Content().Column(column =>
+            {
+                if (titleSample.Length > 0)
+                    column.Item().Text(titleSample).SemiBold().FontSize(size + 2);
+                if (textSample.Length > 0)
+                    column.Item().Text(textSample);
+            });
+        }));
+
+        lock (GlyphCheck)
+        {
+            QuestPDF.Settings.ThrowOnMissingTextGlyphs = true;
+            try
+            {
+                probe.GeneratePdf(Stream.Null);
+                return false;
+            }
+            catch (DocumentDrawingException)
+            {
+                // The family was found by the export itself, so what is not drawable here is a missing glyph.
+                return true;
+            }
+            catch (Exception)
+            {
+                // The PDF is written by now; a probe that fails for another reason cannot tell, so it says nothing.
+                return false;
+            }
+            finally
+            {
+                QuestPDF.Settings.ThrowOnMissingTextGlyphs = false;
+            }
+        }
+    }
+
+    // Each text element of the texts once, apart by blanks; whole elements, so an emoji with its modifier or a letter with its marks is looked up as drawn.
+    private static string Distinct(IEnumerable<string> texts)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string t in texts)
+        {
+            var e = StringInfo.GetTextElementEnumerator(t);
+            while (e.MoveNext())
+                seen.Add(e.GetTextElement());
+        }
+        return string.Join(" ", seen);
     }
 }

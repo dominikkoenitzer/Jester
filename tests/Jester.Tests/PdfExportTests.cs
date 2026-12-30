@@ -45,6 +45,42 @@ public class PdfExportTests : IDisposable
     }
 
     [Fact]
+    public void ALetterTheFontLacksIsReported()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+
+        // U+0378 is in no font at all.
+        bool lacking = PdfExporter.Export(path, "abc\na\u0378b", "a.txt", "Consolas", 11);
+
+        Assert.True(lacking);
+        Assert.Equal("%PDF-"u8.ToArray(), File.ReadAllBytes(path)[..5]);
+    }
+
+    [Fact]
+    public void ALetterOnlyInTheTitleIsReported()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+
+        Assert.True(PdfExporter.Export(path, "abc", "a\u0378.txt", "Consolas", 11));
+    }
+
+    [Fact]
+    public void ATextTheFontHoldsReportsNothingMissing()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+
+        Assert.False(PdfExporter.Export(path, "eins\tzwei\r\n\r\ndrei", "a.txt", "Consolas", 11));
+    }
+
+    [Fact]
+    public void TheExportMessageSaysWhenLettersAreMissing()
+    {
+        Assert.Equal("PDF exported successfully.\n\nOpen it now?", MainWindow.ExportDone(lacking: false, "Consolas"));
+        Assert.Contains("not in the font Consolas", MainWindow.ExportDone(lacking: true, "Consolas"));
+        Assert.EndsWith("\n\nOpen it now?", MainWindow.ExportDone(lacking: true, "Consolas"));
+    }
+
+    [Fact]
     public void TheTextAfterANulCharacterIsInThePdf()
     {
         string cut = Path.Combine(_dir, "cut.pdf");
