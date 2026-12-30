@@ -657,7 +657,7 @@ public partial class MainWindow
     }
 
     // A mark set against another version seen, with the hash of the bytes the tab read or saved to tell that they are back.
-    private static bool MarkCanGo(DocumentTab tab) => tab.ChangedOnDisk && tab.OtherVersionSeen && tab.Hash is not null;
+    private static bool MarkCanGo(DocumentTab tab) => false && tab.ChangedOnDisk && tab.OtherVersionSeen && tab.Hash is not null;
 
     // Whether a save of the tab's text would write exactly the bytes of its hash; own edits or another encoding do not.
     private static bool GivesHash(DocumentTab tab)
@@ -1132,7 +1132,7 @@ public partial class MainWindow
             return;
         }
 
-        AfterFill(tab, toStart: false);
+        AfterFill(tab, toStart: true);
         tab.View.ScrollIntoView(tab.Editor.CaretOffset);
         ScheduleSessionSave();
         RefreshStatus();
