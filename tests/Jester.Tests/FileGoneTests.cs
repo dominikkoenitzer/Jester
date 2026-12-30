@@ -260,6 +260,102 @@ public class FileGoneTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("still gone")]
+    [InlineData("back as it was")]
+    [InlineData("back with other text")]
+    public void AfterARestartATabUnsavedOnlyForItsDeletedFileClaimsNoEdits(string then)
+    {
+        string sessions = Path.Combine(_dir, "sessions");
+        string path = Write("a.txt", "the only copy");
+
+        StaThread.Run(() =>
+        {
+            var tab = Clean("the only copy", path);
+            tab.Hash = MainWindow.HashOf(File.ReadAllBytes(path));
+            File.Delete(path);
+            MainWindow.RecheckBeforeSessionEnds([tab]);
+            using (var store = new SessionStore(sessions))
+                Assert.True(store.Write(MainWindow.CaptureSession([tab], 0), store.NextSequence()));
+            if (then == "back as it was")
+                Write("a.txt", "the only copy");
+            else if (then == "back with other text")
+                Write("a.txt", "theirs");
+
+            var restored = Restore(sessions);
+
+            // A file back as it was leaves the tab saved, as in one run; the start names no edits, as none were made.
+            Assert.Equal("the only copy", restored.Editor.Text);
+            Assert.Equal(then != "back as it was", restored.IsDirty);
+            Assert.Equal(then != "back as it was", restored.ChangedOnDisk);
+            Assert.Empty(MainWindow.ChangedUnderEdits([restored]));
+        });
+    }
+
+    [Fact]
+    public void AfterARestartATabWhoseReloadWasDeclinedKeepsItsMarkWithoutClaimingEdits()
+    {
+        string sessions = Path.Combine(_dir, "sessions");
+        string path = Write("a.txt", "the only copy");
+
+        StaThread.Run(() =>
+        {
+            var tab = Clean("the only copy", path);
+            tab.Hash = MainWindow.HashOf(File.ReadAllBytes(path));
+            Write("a.txt", "theirs");
+            // What a No to "Reload it?" leaves.
+            tab.ChangedOnDisk = true;
+            tab.IsDirty = true;
+            using (var store = new SessionStore(sessions))
+                Assert.True(store.Write(MainWindow.CaptureSession([tab], 0), store.NextSequence()));
+
+            var restored = Restore(sessions);
+
+            Assert.True(restored.ChangedOnDisk);
+            Assert.True(restored.IsDirty);
+            Assert.Empty(MainWindow.ChangedUnderEdits([restored]));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AfterARestartEditsWhoseFileWasDeletedAreStillNamed(bool back)
+    {
+        string sessions = Path.Combine(_dir, "sessions");
+        string path = Write("a.txt", "the only copy");
+
+        StaThread.Run(() =>
+        {
+            var tab = Clean("the only copy", path);
+            tab.Hash = MainWindow.HashOf(File.ReadAllBytes(path));
+            tab.Editor.Text = "my edits";
+            tab.IsDirty = true;
+            File.Delete(path);
+            using (var store = new SessionStore(sessions))
+                Assert.True(store.Write(MainWindow.CaptureSession([tab], 0), store.NextSequence()));
+            if (back)
+                Write("a.txt", "the only copy");
+
+            var restored = Restore(sessions);
+
+            Assert.True(restored.IsDirty);
+            Assert.Equal(!back, restored.ChangedOnDisk);
+            Assert.Equal(back ? [] : [path], MainWindow.ChangedUnderEdits([restored]));
+        });
+    }
+
+    // The one tab of the stored session, as a window that starts now restores it.
+    private static DocumentTab Restore(string sessions)
+    {
+        using var next = new SessionStore(sessions);
+        var stored = Assert.Single(SessionState.Merge(next.ClaimOrphans()).Tabs);
+        bool loading = false;
+        var restored = new DocumentTab();
+        Assert.True(MainWindow.RestoreUnsaved(restored, stored, [], ref loading));
+        return restored;
+    }
+
     private string Write(string name, string text)
     {
         string path = Path.Combine(_dir, name);

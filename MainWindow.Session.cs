@@ -227,7 +227,7 @@ public partial class MainWindow
         _restoredOrder = session.Order;
         var opened = session.Tabs.Select(RestoreTab).ToList();
 
-        var changed = _docs.Where(d => d.ChangedOnDisk).Select(d => d.FilePath!).ToList();
+        var changed = ChangedUnderEdits(_docs);
         if (changed.Count > 0)
             _changedAtStart = "These files changed or were deleted on disk after your last unsaved edits to them:\n\n" +
                 string.Join("\n", changed) +
@@ -235,6 +235,10 @@ public partial class MainWindow
 
         return SessionState.RestoredActive(opened, session.ActiveTab);
     }
+
+    /// <summary>The files of the tabs marked changed on disk that hold edits; a text that still gives the bytes it was read from holds none.</summary>
+    internal static List<string> ChangedUnderEdits(IEnumerable<DocumentTab> docs) =>
+        docs.Where(d => d.ChangedOnDisk && !GivesHash(d.Editor.Text, d.Encoding, d.Hash)).Select(d => d.FilePath!).ToList();
 
     private bool RestoreTab(SessionTab stored)
     {
@@ -279,7 +283,17 @@ public partial class MainWindow
         tab.Hash = stored.Hash;
         tab.IsDirty = true;
         tab.ChangedOnDisk = stored.Path is not null && RestoredChanged(stored, tab);
+        // A text that gives the bytes of the file as it is now holds no edits, as for a file that was gone and is back, so the tab is saved.
+        if (stored.Path is not null && !tab.ChangedOnDisk && GivesHash(stored.Text!, tab.Encoding, tab.Hash))
+            tab.IsDirty = false;
         return true;
+    }
+
+    // Whether the text, saved in the encoding, gives the bytes of the hash.
+    private static bool GivesHash(string text, System.Text.Encoding encoding, byte[]? hash)
+    {
+        try { return hash is not null && HashOfText(text, encoding).AsSpan().SequenceEqual(hash); }
+        catch { return false; }
     }
 
     /// <summary>Whether the files listed in settings.json open, as on a first start: no session was ever stored, or stored
