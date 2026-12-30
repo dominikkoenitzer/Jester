@@ -268,7 +268,7 @@ public partial class MainWindow
     /// False when the text cannot be put in: the stored tab then goes on, unchanged, among the <paramref name="carried"/>.</summary>
     internal static bool RestoreUnsaved(DocumentTab tab, SessionTab stored, List<SessionTab> carried, ref bool loading)
     {
-        if (Fill(tab, stored.Text!, stored.Path, SessionState.ToEncoding(stored.CodePage, stored.Bom), null, null, ref loading, out _) != Filled.Done)
+        if (Fill(tab, stored.Text!, stored.Path, SessionState.ToEncoding(stored.CodePage ?? 65001, stored.Bom), null, null, ref loading, out _) != Filled.Done)
         {
             // The taken-over session file goes after the first write, so the stored tab goes on in this window's own.
             carried.Add(stored);
