@@ -524,7 +524,7 @@ public partial class MainWindow
         if (ActiveEditor is not { } ed)
             return;
 
-        int currentLine = GetLogicalLine(ed.SelectionStart, ed.Text);
+        int currentLine = GetLogicalLine(ed.CaretOffset, ed.Text);
         var dialog = new GoToWindow(currentLine, GetLogicalLineCount(ed.Text)) { Owner = this };
         if (dialog.ShowDialog() == true)
             GoToLine(dialog.LineNumber);

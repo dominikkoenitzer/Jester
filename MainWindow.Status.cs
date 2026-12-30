@@ -95,10 +95,16 @@ public partial class MainWindow
         if (Active is not { } tab)
             return;
 
-        var ed = tab.Editor;
-        var (line, column) = tab.View.Lines.PositionOf(ed.SelectionStart);
+        PositionInfo.Text = PositionText(tab.View);
+    }
+
+    /// <summary>The caret's line and column as the status bar shows them, with the size of the selection.</summary>
+    internal static string PositionText(EditorView view)
+    {
+        var ed = view.Editor;
+        var (line, column) = view.Lines.PositionOf(ed.CaretOffset);
         int selection = ed.SelectionLength;
-        PositionInfo.Text = selection > 0
+        return selection > 0
             ? $"Ln {line}, Col {column}   ({selection:N0} selected)"
             : $"Ln {line}, Col {column}";
     }

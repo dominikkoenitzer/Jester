@@ -1,3 +1,4 @@
+using ICSharpCode.AvalonEdit.Editing;
 using Xunit;
 
 namespace Jester.Tests;
@@ -9,6 +10,22 @@ namespace Jester.Tests;
 /// </summary>
 public class EditorViewTextTests
 {
+    [Theory]
+    [InlineData(0, 5, "Ln 2, Col 2   (5 selected)")] // Made forwards: the caret is at its end, where the gutter marks the line.
+    [InlineData(5, -5, "Ln 1, Col 1   (5 selected)")] // Made backwards: the caret is at its start.
+    [InlineData(6, 0, "Ln 2, Col 3")]
+    public void TheStatusBarShowsWhereTheCaretIs(int anchor, int move, string expected) => StaThread.Run(() =>
+    {
+        var view = new EditorView();
+        var ed = view.Editor;
+        ed.Text = "one\ntwo";
+        ed.TextArea.Caret.Offset = anchor;
+        ed.TextArea.Selection = Selection.Create(ed.TextArea, anchor, anchor + move);
+        ed.TextArea.Caret.Offset = anchor + move;
+
+        Assert.Equal(expected, MainWindow.PositionText(view));
+    });
+
     [Fact]
     public void TheLineIndexFollowsEveryKindOfEdit() => StaThread.Run(() =>
     {
