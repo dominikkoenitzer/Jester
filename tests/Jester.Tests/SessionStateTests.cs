@@ -182,6 +182,39 @@ public class SessionStateTests
     }
 
     [Fact]
+    public void AFileSavedInTwoSessionsUnderTwoSpellingsComesBackOnce()
+    {
+        var merged = SessionState.Merge(new[] { Session(1, 0, Saved(@"C:\a\Notes.txt")), Session(2, 0, Saved(@"c:\a\notes.txt")) });
+
+        Assert.Equal(@"C:\a\Notes.txt", Assert.Single(merged.Tabs).Path);
+    }
+
+    [Fact]
+    public void EditsToAFileUnderTwoSpellingsLeaveOneTabOnTheFile()
+    {
+        var older = Edited(@"C:\a\Notes.txt", "older edits");
+        var newer = Edited(@"c:\a\notes.txt", "newer edits");
+
+        var merged = SessionState.Merge(new[] { Session(2, 0, newer), Session(1, 0, older) });
+
+        Assert.Equal(2, merged.Tabs.Count);
+        Assert.Null(merged.Tabs[0].Path);
+        Assert.Equal("older edits", merged.Tabs[0].Text);
+        Assert.Same(newer, merged.Tabs[1]);
+    }
+
+    [Fact]
+    public void EditsUnderOneSpellingWinOverTheSavedFileUnderAnother()
+    {
+        var edits = Edited(@"c:\a\notes.txt", "edits");
+        var note = Edited(null, "note");
+
+        var merged = SessionState.Merge(new[] { Session(1, 0, Saved(@"C:\a\Notes.txt"), note), Session(2, 0, edits) });
+
+        Assert.Equal(new[] { edits, note }, merged.Tabs);
+    }
+
+    [Fact]
     public void NoSessionsMeanNoTabs()
     {
         Assert.Empty(SessionState.Merge(Array.Empty<SessionSnapshot>()).Tabs);
