@@ -40,6 +40,7 @@ public class RecentMenuTests
         Assert.Equal("1 " + name, shown);
         Assert.Equal('1', key);
     }
+
     [Theory]
     [InlineData(9)]
     [InlineData(10)]
@@ -56,6 +57,7 @@ public class RecentMenuTests
         }
         Assert.Equal(count, entries.Select(entry => entry.Key).Distinct().Count());
     }
+
     [Fact]
     public void AnEntryPastTheTenthFromAHandEditedListTakesNoKey()
     {

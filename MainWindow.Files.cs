@@ -414,7 +414,7 @@ public partial class MainWindow
         _askingAboutDisk = true;
         try
         {
-            // Each file is looked at again just before its question, as the answers before it can take long.
+            // Each file is looked at again just before its question, as the answers before it can take long; the list is lazy on purpose.
             var asked = seen.Where(s => s.Look == DiskLook.Changed && _docs.Contains(s.Tab) && StillChanged(s.Tab)).Select(s => s.Tab);
             AskInFront(_docs, asked, Active, tab => Tabs.SelectedItem = tab, tab =>
             {
