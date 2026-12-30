@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text;
+using QuestPDF.Drawing;
 using QuestPDF.Drawing.Exceptions;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -79,16 +80,28 @@ internal static class PdfExporter
         });
 
         // GeneratePdf(path) deletes the old file before it renders, so a failed render would leave an empty one.
-        MainWindow.SafeWrite(path, temp =>
+        try
         {
-            using var stream = files.Create(temp);
-            lock (GlyphCheck)
-                document.GeneratePdf(stream);
-            stream.Flush(flushToDisk: true);
-        }, files);
+            MainWindow.SafeWrite(path, temp =>
+            {
+                using var stream = files.Create(temp);
+                lock (GlyphCheck)
+                    document.GeneratePdf(stream);
+                stream.Flush(flushToDisk: true);
+            }, files);
+        }
+        catch (DocumentDrawingException ex) when (!Available(family))
+        {
+            throw new FontNotForPdfException(family, ex);
+        }
 
         return Lacks(documentTitle, lines, family, size);
     }
+
+    // Whether QuestPDF finds the family among its own and the installed fonts; WPF lists some it does not, such as its composite fonts.
+    private static bool Available(string family) =>
+        FontManager.GetRegisteredFonts().Concat(FontManager.GetSystemFonts())
+            .Any(f => string.Equals(f.FamilyName, family, StringComparison.OrdinalIgnoreCase));
 
     // The editor keeps AvalonEdit's tab stops of four columns; QuestPDF draws a tab as one blank.
     private const int TabSize = 4;
@@ -177,4 +190,11 @@ internal static class PdfExporter
         }
         return string.Join(" ", seen);
     }
+}
+
+/// <summary>The PDF cannot be drawn in the editor's font, because QuestPDF does not find that family.</summary>
+internal sealed class FontNotForPdfException(string family, Exception inner)
+    : Exception("The font " + family + " is not available for the PDF.", inner)
+{
+    public string Family { get; } = family;
 }

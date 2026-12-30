@@ -1126,7 +1126,8 @@ public partial class MainWindow
             : "PDF exported successfully.") + "\n\nOpen it now?";
 
     internal static string ExportFailure(string path, Exception ex) =>
-        WriteFailure(path, ex) ?? $"Could not export {DisplayName(path)}.";
+        ex is FontNotForPdfException font ? $"Could not export {DisplayName(path)}, because the PDF cannot use the font {font.Family}."
+            : WriteFailure(path, ex) ?? $"Could not export {DisplayName(path)}.";
 
     private static string? WriteFailure(string path, Exception ex)
     {

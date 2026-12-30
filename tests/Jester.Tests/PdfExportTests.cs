@@ -97,6 +97,21 @@ public class PdfExportTests : IDisposable
     }
 
     [Fact]
+    public void AFontThePdfCannotUseIsNamed()
+    {
+        string path = Path.Combine(_dir, "a.pdf");
+        byte[] old = "%PDF-1.7 old"u8.ToArray();
+        File.WriteAllBytes(path, old);
+
+        var ex = Record.Exception(() => PdfExporter.Export(path, "text", "a.txt", "Global Monospace", 11));
+
+        Assert.NotNull(ex);
+        Assert.Equal("Could not export a.pdf, because the PDF cannot use the font Global Monospace.", MainWindow.ExportFailure(path, ex));
+        Assert.Equal(old, File.ReadAllBytes(path));
+        Assert.Equal([path], Directory.GetFiles(_dir));
+    }
+
+    [Fact]
     public void TheTextAfterANulCharacterIsInThePdf()
     {
         string cut = Path.Combine(_dir, "cut.pdf");
