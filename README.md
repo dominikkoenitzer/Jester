@@ -12,13 +12,17 @@ A fast notepad for Windows, in purple and gold.
 
 </div>
 
-## Download
+Close Jester without saving, and your tabs are back at the next start with their text. After a crash they come back too, except for the last few seconds of typing. Jester itself never goes online.
 
-[Download Jester](https://portfolio-izanagi.vercel.app/projects/jester), then double-click it.
+## Start
 
-It's a single portable file. No installer, and no .NET install required, since the runtime is bundled. Works on Windows 10 and 11 (64-bit).
+1. [Download Jester](https://portfolio-izanagi.vercel.app/projects/jester) and put the file where it should stay. There is no installer.
+2. Double-click it. If Windows shows "Windows protected your PC", click More info, then Run anyway. It shows because the build is unsigned.
+3. Type, or drop a file on the text. `Ctrl+S` saves.
 
-If Windows shows "Windows protected your PC", click More info, then Run anyway. It shows because the build is unsigned.
+Jester does not change which program opens your text files. Unsaved text lies unencrypted in `%APPDATA%\Jester` until you save or close its tab.
+
+You need 64-bit Windows 10 or 11, and nothing else: .NET is inside the file.
 
 ## Features
 
@@ -95,7 +99,7 @@ The executable lands in `bin/Release/net10.0-windows/win-x64/publish/Jester.exe`
 dotnet test Jester.sln
 ```
 
-968 xunit tests cover the parts that work without a window: find/replace,
+978 xunit tests cover the parts that work without a window: find/replace,
 settings persistence, the command table, file encodings and line endings, the
 session that keeps unsaved tabs, the line index behind the status bar, and the
 editor's own edits, gutter, current-line highlight and very long lines, laid out
