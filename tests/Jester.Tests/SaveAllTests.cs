@@ -94,6 +94,48 @@ public class SaveAllTests
     });
 
     [Fact]
+    public void AQuestionAboutABackgroundTabLeavesTheTabThatWasInFrontInFront() => StaThread.Run(() =>
+    {
+        var a = Tab("a.txt");
+        var b = Tab("b.txt");
+        var c = Tab("c.txt");
+        var docs = new List<DocumentTab> { a, b, c };
+        DocumentTab? front = a;
+
+        // As the question about a file another program changed does: its tab comes to the front, whatever the answer.
+        var left = MainWindow.SaveAllIn(docs, front, tab =>
+        {
+            if (!ReferenceEquals(tab, a))
+                front = tab;
+            tab.IsDirty = ReferenceEquals(tab, c);
+            return !tab.IsDirty;
+        }, tab => front = tab);
+
+        Assert.Same(a, front);
+        Assert.Equal([c], left);
+    });
+
+    [Fact]
+    public void ATabThatWentWhileSavingIsNotBroughtToTheFront() => StaThread.Run(() =>
+    {
+        var a = new DocumentTab { FilePath = "a.txt" };
+        var b = Tab("b.txt");
+        var docs = new List<DocumentTab> { a, b };
+        DocumentTab? front = a;
+
+        // Saving b over the file of a closes a, as a save over another tab's file does.
+        MainWindow.SaveAllIn(docs, front, tab =>
+        {
+            front = tab;
+            docs.Remove(a);
+            tab.IsDirty = false;
+            return true;
+        }, tab => front = tab);
+
+        Assert.Same(b, front);
+    });
+
+    [Fact]
     public void SeveralNamesMakeOneSentence()
     {
         Assert.Equal("a.txt, b.txt and Untitled 2 are not saved.", MainWindow.UnsavedMessage(["a.txt", "b.txt", "Untitled 2"]));

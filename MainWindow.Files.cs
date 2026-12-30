@@ -113,7 +113,7 @@ public partial class MainWindow
     private void SaveAll()
     {
         // A tab that is not saved does not stop the others; those left unsaved are named once at the end.
-        var left = SaveEach(_docs, Save);
+        var left = SaveAllIn(_docs, Active, Save, tab => Tabs.SelectedItem = tab);
         if (UnsavedMessage(left.Select(tab => tab.Name).ToList()) is { } message)
             MessageBox.Show(this, message, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -134,6 +134,21 @@ public partial class MainWindow
             left.AddRange(stayed);
         }
         return left;
+    }
+
+    /// <summary>Saves every unsaved tab as <see cref="SaveEach"/> does, then brings the tab that was in front back to the front
+    /// while it is still open, as a question about a tab in the background brings that tab to the front.</summary>
+    internal static List<DocumentTab> SaveAllIn(IList<DocumentTab> docs, DocumentTab? front, Func<DocumentTab, bool> save, Action<DocumentTab> select)
+    {
+        try
+        {
+            return SaveEach(docs, save);
+        }
+        finally
+        {
+            if (front is not null && docs.Contains(front))
+                select(front);
+        }
     }
 
     /// <summary>The one sentence that names the tabs Save All left unsaved, or null when it saved them all.</summary>
@@ -399,12 +414,10 @@ public partial class MainWindow
         _askingAboutDisk = true;
         try
         {
-            foreach (var (tab, look, _) in seen)
+            // Each file is looked at again just before its question, as the answers before it can take long; the list is lazy on purpose.
+            var asked = seen.Where(s => s.Look == DiskLook.Changed && _docs.Contains(s.Tab) && StillChanged(s.Tab)).Select(s => s.Tab);
+            AskInFront(_docs, asked, Active, tab => Tabs.SelectedItem = tab, tab =>
             {
-                if (look != DiskLook.Changed || !_docs.Contains(tab))
-                    continue;
-
-                Tabs.SelectedItem = tab;
                 string question = $"{tab.Name} was changed by another program.\n\nReload it?" +
                     (tab.IsDirty ? " Your unsaved text moves to a new tab." : "");
                 if (MessageBox.Show(this, question, AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes
@@ -416,11 +429,46 @@ public partial class MainWindow
                     tab.IsDirty = true;
                     UpdateTitle();
                 }
-            }
+            });
+            // A file taken in quietly by its second look can be that of the tab in front.
+            UpdateTitle();
         }
         finally
         {
             _askingAboutDisk = false;
+        }
+    }
+
+    /// <summary>Looks at the tab's file again, as a question about it can come long after the first look, by its stamp and the
+    /// hash of the bytes last read or saved, so the tab's text is not copied: true when it is still changed or the look takes
+    /// longer than the patience. A file back as it was, or gone meanwhile, is taken in quietly; one on a drive or share that
+    /// does not answer is left for the next look.</summary>
+    internal static bool StillChanged(DocumentTab tab, FileOps? files = null)
+    {
+        string path = tab.FilePath!;
+        var (read, encoding, hash) = (tab.Disk, tab.Encoding, tab.Hash);
+        var (look, now) = WithinPatience([() => LookAt(path, read, null, encoding, hash, files)])[0] ?? (DiskLook.Changed, (DiskStamp?)null);
+        return !TakeQuietly(tab, look, now);
+    }
+
+    /// <summary>Asks about each of the tabs that is still open, with that tab in front, then brings the tab that was in front
+    /// before back to the front while it is still open, so that typing goes on in the file it went into before.</summary>
+    internal static void AskInFront<T>(IList<T> docs, IEnumerable<T> tabs, T? front, Action<T> select, Action<T> ask) where T : class
+    {
+        try
+        {
+            foreach (var tab in tabs)
+            {
+                if (!docs.Contains(tab))
+                    continue;
+                select(tab);
+                ask(tab);
+            }
+        }
+        finally
+        {
+            if (front is not null && docs.Contains(front))
+                select(front);
         }
     }
 
@@ -696,7 +744,8 @@ public partial class MainWindow
             return false;
         }
 
-        AfterFill(tab);
+        AfterFill(tab, toStart: false);
+        tab.View.ScrollIntoView(tab.Editor.CaretOffset);
         Tabs.SelectedItem = tab;
         ScheduleSessionSave();
         RefreshStatus();
@@ -711,6 +760,7 @@ public partial class MainWindow
     internal static Filled ReloadInto(ObservableCollection<DocumentTab> docs, DocumentTab tab, string path, string text, Encoding encoding,
         Encoding? chosen, DiskStamp? stamp, byte[] hash, Func<DocumentTab> create, ref bool loading, out Exception? failure)
     {
+        var (line, column) = tab.View.Lines.PositionOf(tab.Editor.CaretOffset);
         DocumentTab? copy = null;
         if (tab.IsDirty)
         {
@@ -733,7 +783,11 @@ public partial class MainWindow
 
         var filled = Fill(tab, text, path, encoding, stamp, hash, ref loading, out failure);
         if (filled == Filled.Done)
+        {
             tab.EncodingChosen = chosen is not null && ReferenceEquals(encoding, chosen);
+            // The caret stays on its line and column where they still exist.
+            tab.Editor.CaretOffset = tab.View.Lines.OffsetOf(line, column);
+        }
         else if (filled == Filled.OldKept && copy is not null)
             docs.Remove(copy);
         return filled;
@@ -1305,7 +1359,7 @@ public partial class MainWindow
         int n = 1;
         foreach (string path in _recentFiles)
         {
-            var item = new MenuItem { Header = $"_{n} {Path.GetFileName(path)}", ToolTip = path, Tag = path };
+            var item = new MenuItem { Header = RecentHeader(n, path), ToolTip = path, Tag = path };
             item.Click += RecentFile_Click;
             RecentFilesMenu.Items.Add(item);
             n++;
@@ -1317,13 +1371,22 @@ public partial class MainWindow
         RecentFilesMenu.Items.Add(clear);
     }
 
+    /// <summary>The Open Recent header of the n-th file: its number as the access key, then its name.</summary>
+    internal static string RecentHeader(int n, string path)
+    {
+        // The tenth gets 0 as its key, since a 1 would only move between it and the first; later ones get none.
+        string number = n < 10 ? $"_{n}" : n == 10 ? "1_0" : n.ToString(CultureInfo.InvariantCulture);
+        // The menu takes an underscore as an access key marker, so each one in the name is doubled to show as it is.
+        return $"{number} {Path.GetFileName(path).Replace("_", "__", StringComparison.Ordinal)}";
+    }
+
     private void RecentFile_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { Tag: string path })
             return;
 
-        // One that is there but cannot be opened stays in the list, and opening it says why.
-        if (!FileIdentity.IsMissing(path))
+        // One that is there but cannot be opened, or on a drive or share that does not answer, stays in the list, and opening it says why.
+        if (!GoneForGood(path, FileOps.Real))
         {
             OpenFile(path);
         }
@@ -1335,6 +1398,11 @@ public partial class MainWindow
             ScheduleSettingsSave();
         }
     }
+
+    /// <summary>Whether no file is at the path while its folder, or the drive or share it was on, answers. A drive that is
+    /// away or a share that does not answer within the patience tells nothing.</summary>
+    internal static bool GoneForGood(string path, FileOps files) =>
+        FileIdentity.IsMissing(path) && WithinPatience<DiskLook>([() => MissingLook(path, files)])[0] == DiskLook.Gone;
 }
 
 /// <summary>What the disk holds against what a tab last read or saved.</summary>

@@ -163,6 +163,32 @@ public class LineIndexTests
         }
     }
 
+    [Theory]
+    [InlineData("one\r\ntwo\r\nthree", 2, 3, 7)]
+    [InlineData("one\ntwo\nthree", 3, 6, 13)]
+    [InlineData("one\rtwo", 2, 1, 4)]
+    // A line that is now shorter keeps the caret at its end, one that is gone puts it on the last line.
+    [InlineData("one\r\ntwo", 1, 40, 3)]
+    [InlineData("one\r\ntwo", 9, 2, 6)]
+    [InlineData("one\r\ntwo\r\n", 9, 2, 10)]
+    [InlineData("", 4, 4, 0)]
+    public void GivesTheCaretPositionOfALineAndColumnThatStillExist(string text, int line, int column, int caret) =>
+        Assert.Equal(caret, Index(text).OffsetOf(line, column));
+
+    [Fact]
+    public void ALineAndColumnGiveBackTheCaretTheyCameFrom()
+    {
+        const string text = "first\r\nsecond\nthird\rfourth";
+        var index = Index(text);
+        for (int caret = 0; caret <= text.Length; caret++)
+        {
+            var (line, column) = index.PositionOf(caret);
+            int back = index.OffsetOf(line, column);
+            // Between the CR and the LF of a pair is no caret position of its own.
+            Assert.Equal(text[Math.Max(0, caret - 1)] == '\r' && caret < text.Length && text[caret] == '\n' ? caret - 1 : caret, back);
+        }
+    }
+
     private static LineIndex Index(string text) => new(new TextDocument(text));
 
     private static void AssertMatchesFullScan(string text, LineIndex index)
