@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
@@ -68,14 +69,7 @@ public partial class FontWindow : ThemedWindow
         Preview.FontStyle = ItalicBox.IsChecked == true ? FontStyles.Italic : FontStyles.Normal;
     }
 
-    private bool TryGetSize(out double points)
-    {
-        if (double.TryParse(SizeBox.Text.Trim(), out points) && points is >= 1 and <= 512)
-            return true;
-
-        points = 0;
-        return false;
-    }
+    private bool TryGetSize(out double points) => FontSizeText.TryParse(SizeBox.Text, CultureInfo.CurrentCulture, out points);
 
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
@@ -99,4 +93,20 @@ public partial class FontWindow : ThemedWindow
 
     private static string FormatSize(double size) =>
         size == Math.Floor(size) ? ((int)size).ToString() : size.ToString();
+}
+
+/// <summary>The size typed in the font window, read without a window.</summary>
+internal static class FontSizeText
+{
+    /// <summary>The size in points, from 1 to 512. A dot and a comma both mark the decimals, whatever the culture.</summary>
+    internal static bool TryParse(string text, CultureInfo culture, out double points)
+    {
+        // No size needs a thousands separator, so "10.5" is never read as 105.
+        string number = text.Trim().Replace(culture.NumberFormat.NumberDecimalSeparator, ".").Replace(',', '.');
+        if (double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out points) && points is >= 1 and <= 512)
+            return true;
+
+        points = 0;
+        return false;
+    }
 }
