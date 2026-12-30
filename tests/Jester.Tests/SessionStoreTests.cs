@@ -285,4 +285,58 @@ public class SessionStoreTests : IDisposable
         Assert.True(Write(store, Session("two")));
         Assert.Equal("two", JsonSerializer.Deserialize<SessionSnapshot>(File.ReadAllText(store.Path))!.Tabs.Single().Text);
     }
+
+    [Fact]
+    public void ASessionThatDoesNotReadBackNeverReplacesTheStoredOne()
+    {
+        using var store = new SessionStore(_dir);
+        Assert.True(Write(store, Session("kept")));
+        using var broken = new SessionStore(_dir, FileOps.Real, serialize: _ => "{ \"Tabs\": [");
+
+        Assert.False(Write(broken, Session("lost")));
+
+        Assert.False(File.Exists(broken.Path));
+        Assert.Equal("kept", Assert.Single(SessionStore.Read(File.ReadAllBytes(store.Path), out _)!.Tabs).Text);
+    }
+
+    [Fact]
+    public void ASessionFileWithAUtf8MarkStillReads()
+    {
+        byte[] json = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(Session("marked")));
+
+        var read = SessionStore.Read([0xEF, 0xBB, 0xBF, .. json], out int? format);
+
+        Assert.Equal(SessionSnapshot.CurrentFormat, format);
+        Assert.Equal("marked", Assert.Single(read!.Tabs).Text);
+    }
+
+    [Fact]
+    public void AWriteCapturedBeforeTheAnswersAtClosingDoesNotRunAfterThem()
+    {
+        using var store = new SessionStore(_dir);
+        long early = store.NextSequence();
+        long closing = store.NextSequence();
+
+        store.Abandon(closing);
+
+        Assert.False(store.Write(Session("turned down"), early));
+        Assert.False(File.Exists(store.Path));
+    }
+
+    [Fact]
+    public void AfterTheAnswersTheOwnSessionGoesOnlyWhenEveryTextInItWasAnsweredFor()
+    {
+        var answered = new object();
+        var open = new object();
+        using var store = new SessionStore(_dir);
+        Assert.True(store.Write(Session("one"), store.NextSequence(), [answered]).Written);
+        store.Answered([answered]);
+        store.Abandon(store.NextSequence());
+        Assert.False(File.Exists(store.Path));
+
+        using var other = new SessionStore(Path.Combine(_dir, "other"));
+        Assert.True(other.Write(Session("two"), other.NextSequence(), [open]).Written);
+        other.Abandon(other.NextSequence());
+        Assert.True(File.Exists(other.Path));
+    }
 }

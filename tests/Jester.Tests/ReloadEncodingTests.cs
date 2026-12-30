@@ -126,4 +126,30 @@ public class ReloadEncodingTests : IDisposable
 
         Assert.False(tab.EncodingChosen);
     });
+
+    [Fact]
+    public void AUtf32FileIsReadAsUtf32EvenWhenUtf16LeWasChosen()
+    {
+        string path = Path.Combine(_dir, "a.txt");
+        File.WriteAllText(path, "Hi", new UTF32Encoding(bigEndian: false, byteOrderMark: true));
+
+        var (text, encoding) = MainWindow.ReadForReload(path, Encoding.Unicode, out _);
+
+        Assert.Equal("Hi", text);
+        Assert.Equal(12000, encoding.CodePage);
+    }
+
+    [Fact]
+    public void AKeptEncodingIsDroppedWhenTheFileChangedSinceItWasKept()
+    {
+        string path = Path.Combine(_dir, "a.txt");
+        File.WriteAllText(path, "Grüße", Windows1252);
+        byte[] kept = MainWindow.HashOf(File.ReadAllBytes(path));
+        File.WriteAllText(path, "Grüße", new UTF8Encoding(false));
+
+        var (text, encoding) = MainWindow.ReadKept(path, Windows1252, kept, out _);
+
+        Assert.Equal("Grüße", text);
+        Assert.Equal("utf-8", MainWindow.EncodingKey(encoding));
+    }
 }

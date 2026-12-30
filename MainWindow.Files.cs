@@ -753,8 +753,9 @@ public partial class MainWindow
 
     /// <summary>Writes to a temp file in the same directory then atomically swaps it in,
     /// so an interrupted or failed write can never truncate the existing file. A code page
-    /// that cannot hold a character throws <see cref="EncoderFallbackException"/> and leaves
-    /// the file as it was, unless the caller allows the replacement.</summary>
+    /// that cannot hold a character, or half a surrogate pair in any encoding, throws
+    /// <see cref="EncoderFallbackException"/> and leaves the file as it was, unless the
+    /// caller allows the replacement.</summary>
     internal static void SafeWrite(string path, string text, Encoding encoding, FileOps files,
         bool replaceUnmappable = false) =>
         SafeWrite(path, temp => files.WriteText(temp, text, replaceUnmappable ? encoding : Strict(encoding)), files);
@@ -833,10 +834,7 @@ public partial class MainWindow
 
     private static Encoding Strict(Encoding encoding)
     {
-        // A UTF encoding holds every character; a code page would write "?" or a look-alike instead.
-        if (encoding is UTF8Encoding or UnicodeEncoding or UTF32Encoding)
-            return encoding;
-
+        // A code page would write "?" or a look-alike instead, and a UTF encoding U+FFFD for half a surrogate pair.
         var strict = (Encoding)encoding.Clone();
         strict.EncoderFallback = EncoderFallback.ExceptionFallback;
         return strict;

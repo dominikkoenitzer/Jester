@@ -194,6 +194,20 @@ public class TextSearchTests
         Assert.Equal(0, result.Count);
     }
 
+    [Fact]
+    public void BackwardsFromJustAfterAOneCharacterMatchAtTheStartFindsIt()
+    {
+        // The caret sits after "a" at index 0, so the caller passes 0.
+        Assert.Equal(0, TextSearch.FindNext("ab", "a", 0, false, true, false));
+    }
+
+    [Fact]
+    public void ReplaceAllIgnoresCaseOrdinallyAndSoKeepsCharactersACultureWouldSkip()
+    {
+        // A culture comparison skips the soft hyphen and matches three characters, while the replacement removes only two.
+        Assert.Equal(("a\u00ADbc", 0), TextSearch.ReplaceAll("a\u00ADbc", "ab", "X", matchCase: false));
+    }
+
     // ------------------------------------------------------ replace all, redo
 
     [Theory]
