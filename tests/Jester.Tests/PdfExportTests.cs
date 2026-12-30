@@ -80,6 +80,22 @@ public class PdfExportTests : IDisposable
         Assert.EndsWith("\n\nOpen it now?", MainWindow.ExportDone(lacking: true, "Consolas"));
     }
 
+    [Theory]
+    [InlineData("\tx", "    x")]
+    [InlineData("\t\tx\n  \ty", "        x\n    y")]
+    [InlineData("ab\tc\td", "ab  c   d")]
+    [InlineData("abcd\te", "abcd    e")]
+    public void ATabIndentsToTheEditorsTabStops(string tabs, string blanks)
+    {
+        string a = Path.Combine(_dir, "tabs.pdf");
+        string b = Path.Combine(_dir, "blanks.pdf");
+
+        PdfExporter.Export(a, tabs, "a.txt", "Consolas", 11);
+        PdfExporter.Export(b, blanks, "a.txt", "Consolas", 11);
+
+        Assert.Equal(File.ReadAllBytes(b), File.ReadAllBytes(a));
+    }
+
     [Fact]
     public void TheTextAfterANulCharacterIsInThePdf()
     {

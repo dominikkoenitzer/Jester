@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using QuestPDF.Drawing.Exceptions;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -39,7 +40,7 @@ internal static class PdfExporter
 
         // Map the editor's logical lines onto PDF lines; long lines wrap to the page.
         // QuestPDF ends a text at a NUL, which would lose the rest of its line, so a NUL is drawn as U+FFFD.
-        string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\0', '\uFFFD').Split('\n');
+        string[] lines = Array.ConvertAll(text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\0', '\uFFFD').Split('\n'), ExpandTabs);
 
         var document = Document.Create(container =>
         {
@@ -87,6 +88,36 @@ internal static class PdfExporter
         }, files);
 
         return Lacks(documentTitle, lines, family, size);
+    }
+
+    // The editor keeps AvalonEdit's tab stops of four columns; QuestPDF draws a tab as one blank.
+    private const int TabSize = 4;
+
+    /// <summary>The line with each tab turned into the blanks up to the next tab stop, so an indent keeps its depth.</summary>
+    private static string ExpandTabs(string line)
+    {
+        if (!line.Contains('\t'))
+            return line;
+
+        var expanded = new StringBuilder(line.Length + TabSize);
+        int column = 0;
+        var e = StringInfo.GetTextElementEnumerator(line);
+        while (e.MoveNext())
+        {
+            string element = e.GetTextElement();
+            if (element == "\t")
+            {
+                int blanks = TabSize - column % TabSize;
+                expanded.Append(' ', blanks);
+                column += blanks;
+            }
+            else
+            {
+                expanded.Append(element);
+                column++;
+            }
+        }
+        return expanded.ToString();
     }
 
     /// <summary>Whether the font lacks a character of the title or lines: each distinct character once, in the face it is drawn in,
