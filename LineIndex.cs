@@ -61,6 +61,13 @@ internal sealed class LineIndex
         return (line, caret - StartOf(line) + 1);
     }
 
+    /// <summary>The caret position of a 1-based line and column, clamped to the lines that exist and to the end of the line.</summary>
+    public int OffsetOf(int line, int column)
+    {
+        var at = _document.GetLineByNumber(Math.Clamp(line, 1, Count));
+        return at.Offset + Math.Clamp(column - 1, 0, at.Length);
+    }
+
     // Counts every break at an index in [from, to] of the text as it is now, by the
     // given amount.
     private void Tally(int from, int to, int by)

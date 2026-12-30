@@ -713,7 +713,8 @@ public partial class MainWindow
             return false;
         }
 
-        AfterFill(tab);
+        AfterFill(tab, toStart: false);
+        tab.View.ScrollIntoView(tab.Editor.CaretOffset);
         Tabs.SelectedItem = tab;
         ScheduleSessionSave();
         RefreshStatus();
@@ -728,6 +729,7 @@ public partial class MainWindow
     internal static Filled ReloadInto(ObservableCollection<DocumentTab> docs, DocumentTab tab, string path, string text, Encoding encoding,
         Encoding? chosen, DiskStamp? stamp, byte[] hash, Func<DocumentTab> create, ref bool loading, out Exception? failure)
     {
+        var (line, column) = tab.View.Lines.PositionOf(tab.Editor.CaretOffset);
         DocumentTab? copy = null;
         if (tab.IsDirty)
         {
@@ -750,7 +752,11 @@ public partial class MainWindow
 
         var filled = Fill(tab, text, path, encoding, stamp, hash, ref loading, out failure);
         if (filled == Filled.Done)
+        {
             tab.EncodingChosen = chosen is not null && ReferenceEquals(encoding, chosen);
+            // The caret stays on its line and column where they still exist.
+            tab.Editor.CaretOffset = tab.View.Lines.OffsetOf(line, column);
+        }
         else if (filled == Filled.OldKept && copy is not null)
             docs.Remove(copy);
         return filled;
