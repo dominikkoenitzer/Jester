@@ -1359,7 +1359,7 @@ public partial class MainWindow
         int n = 1;
         foreach (string path in _recentFiles)
         {
-            var item = new MenuItem { Header = $"_{n} {Path.GetFileName(path)}", ToolTip = path, Tag = path };
+            var item = new MenuItem { Header = RecentHeader(n, path), ToolTip = path, Tag = path };
             item.Click += RecentFile_Click;
             RecentFilesMenu.Items.Add(item);
             n++;
@@ -1370,6 +1370,11 @@ public partial class MainWindow
         clear.Click += (_, _) => { _recentFiles.Clear(); RebuildRecentMenu(); ScheduleSettingsSave(); };
         RecentFilesMenu.Items.Add(clear);
     }
+
+    /// <summary>The Open Recent header of the n-th file: its number as the access key, then its name.</summary>
+    internal static string RecentHeader(int n, string path) =>
+        // The menu takes an underscore as an access key marker, so each one in the name is doubled to show as it is.
+        $"_{n} {Path.GetFileName(path).Replace("_", "__", StringComparison.Ordinal)}";
 
     private void RecentFile_Click(object sender, RoutedEventArgs e)
     {
