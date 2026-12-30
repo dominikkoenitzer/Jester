@@ -307,10 +307,7 @@ public partial class MainWindow : ThemedWindow
 
     private void RestoreSession()
     {
-        var commandLineFiles = Environment.GetCommandLineArgs()
-            .Skip(1)
-            .Where(a => !a.StartsWith('-') && !a.StartsWith('/'))
-            .ToList();
+        var commandLineFiles = CommandLineFiles(Environment.GetCommandLineArgs());
 
         // The stored session has every tab, unsaved ones included. Until one was ever
         // written, the saved files listed in settings.json are the session.
@@ -415,6 +412,10 @@ public partial class MainWindow : ThemedWindow
     /// <summary>Whether the file at the path is one of those waiting for the question, under any of its names.</summary>
     internal static bool Waiting(IEnumerable<string> waiting, string path) =>
         waiting.Any(file => FileIdentity.Of([file, path]) is var ids && FileIdentity.Same(file, ids[0], path, ids[1]));
+
+    /// <summary>The files named on the command line: every argument after the program, as Jester has no flags; a name
+    /// may start with a dash, and a path with a slash is one from the root of the current drive.</summary>
+    internal static List<string> CommandLineFiles(IReadOnlyList<string> args) => args.Skip(1).ToList();
 
     /// <summary>The command-line file that gets the focus: the last one, or before it the last one not still
     /// waiting for its question, so that a no leaves the tab that was active. Null for an invalid path.</summary>
