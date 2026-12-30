@@ -113,7 +113,7 @@ public partial class MainWindow
     private void SaveAll()
     {
         // A tab that is not saved does not stop the others; those left unsaved are named once at the end.
-        var left = SaveEach(_docs, Save);
+        var left = SaveAllIn(_docs, Active, Save, tab => Tabs.SelectedItem = tab);
         if (UnsavedMessage(left.Select(tab => tab.Name).ToList()) is { } message)
             MessageBox.Show(this, message, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -134,6 +134,21 @@ public partial class MainWindow
             left.AddRange(stayed);
         }
         return left;
+    }
+
+    /// <summary>Saves every unsaved tab as <see cref="SaveEach"/> does, then brings the tab that was in front back to the front
+    /// while it is still open, as a question about a tab in the background brings that tab to the front.</summary>
+    internal static List<DocumentTab> SaveAllIn(IList<DocumentTab> docs, DocumentTab? front, Func<DocumentTab, bool> save, Action<DocumentTab> select)
+    {
+        try
+        {
+            return SaveEach(docs, save);
+        }
+        finally
+        {
+            if (front is not null && docs.Contains(front))
+                select(front);
+        }
     }
 
     /// <summary>The one sentence that names the tabs Save All left unsaved, or null when it saved them all.</summary>
