@@ -95,10 +95,15 @@ public partial class MainWindow
     {
         if (Keyboard.Modifiers == ModifierKeys.Control)
         {
-            StepZoom(e.Delta > 0 ? +0.1 : -0.1);
+            int steps = WheelZoom.Steps(ref _wheelCarry, e.Delta);
+            if (steps != 0)
+                StepZoom(steps * 0.1);
             e.Handled = true;
         }
     }
+
+    // What the wheel turned since its last zoom step.
+    private int _wheelCarry;
 
     // ------------------------------------------------------ Drag & drop support
 
@@ -120,5 +125,22 @@ public partial class MainWindow
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
             foreach (string file in files)
                 OpenFile(file);
+    }
+}
+
+/// <summary>How far a turn of the wheel with Ctrl zooms, without a window.</summary>
+internal static class WheelZoom
+{
+    /// <summary>The zoom steps for one wheel event of <paramref name="delta"/>; <paramref name="carry"/> keeps what the wheel turned since.</summary>
+    internal static int Steps(ref int carry, int delta)
+    {
+        // A turn the other way starts afresh, so what was left of the last one does not hold it back.
+        if ((carry > 0 && delta < 0) || (carry < 0 && delta > 0))
+            carry = 0;
+        carry += delta;
+        // One notch of a mouse wheel is 120; a touchpad sends many smaller parts of it.
+        int steps = carry / Mouse.MouseWheelDeltaForOneLine;
+        carry -= steps * Mouse.MouseWheelDeltaForOneLine;
+        return steps;
     }
 }
