@@ -1150,7 +1150,6 @@ public partial class MainWindow
         if (filled == Filled.Done)
         {
             tab.EncodingChosen = true;
-            tab.Editor.CaretOffset = tab.View.Lines.OffsetOf(line, column);
         }
         return filled;
     }
