@@ -282,7 +282,9 @@ public partial class MainWindow
             throw;
         }
         tab.FilePath = path;
-        tab.Disk = DiskStamp.Of(path);
+        // A file that cannot be looked at just now gets a stamp without a time, so the next look compares its length and content.
+        tab.Disk = DiskStamp.Of(path)
+            ?? new DiskStamp(0, tab.Encoding.GetPreamble().Length + (replaceUnmappable ? tab.Encoding : Strict(tab.Encoding)).GetByteCount(text));
         tab.Hash = HashOfText(text, tab.Encoding, replaceUnmappable);
         tab.ChangedOnDisk = false;
         tab.FileGone = false;

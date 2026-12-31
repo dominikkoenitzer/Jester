@@ -264,6 +264,47 @@ public class SaveTests : IDisposable
     }
 
     [Fact]
+    public void AFileAwayRightAfterItsSaveStillStopsTheNextSaveOnceAnotherProgramRewroteIt()
+    {
+        string path = Path.Combine(_dir, "a.txt");
+        File.WriteAllText(path, "old");
+
+        StaThread.Run(() =>
+        {
+            var tab = Tab("mine", path, dirty: true);
+            tab.Disk = DiskStamp.Of(path);
+            MainWindow.WriteTab([tab], tab, path, new AwayAfterReplaceOps());
+            File.WriteAllText(path, "theirs, written later");
+            tab.Editor.Text = "mine again";
+
+            Assert.ThrowsAny<IOException>(() => MainWindow.WriteTab([tab], tab, path, FileOps.Real));
+
+            Assert.Equal("theirs, written later", File.ReadAllText(path));
+        });
+    }
+
+    [Fact]
+    public void AFileAwayRightAfterItsSaveAndBackAsItWasSavesWithoutAsking()
+    {
+        string path = Path.Combine(_dir, "a.txt");
+        File.WriteAllText(path, "old");
+
+        StaThread.Run(() =>
+        {
+            var tab = Tab("mine", path, dirty: true);
+            tab.Disk = DiskStamp.Of(path);
+            var away = new AwayAfterReplaceOps();
+            MainWindow.WriteTab([tab], tab, path, away);
+            File.Move(away.Moved!, path);
+            tab.Editor.Text = "mine again";
+
+            MainWindow.WriteTab([tab], tab, path, FileOps.Real);
+
+            Assert.Equal("mine again", File.ReadAllText(path));
+        });
+    }
+
+    [Fact]
     public void SavingAFileUnchangedOnDiskWritesItWithoutAsking()
     {
         string path = Path.Combine(_dir, "a.txt");
@@ -356,6 +397,19 @@ public class SaveTests : IDisposable
             if (moveFails)
                 throw new IOException("The process cannot access the file because it is being used by another process.");
             base.Move(source, target, overwrite);
+        }
+    }
+
+    /// <summary>A replace after which another program takes the file away for a moment, as a sync program or a share that drops does.</summary>
+    private sealed class AwayAfterReplaceOps : FileOps
+    {
+        public string? Moved { get; private set; }
+
+        public override void Replace(string source, string target)
+        {
+            base.Replace(source, target);
+            Moved = target + ".away";
+            File.Move(target, Moved);
         }
     }
 
