@@ -179,6 +179,24 @@ public class CloseDeclineTests : IDisposable
     });
 
     [Fact]
+    public void ANoNoLongerHoldsOnceTheEncodingOfTheUnsavedTabIsChanged() => StaThread.Run(() =>
+    {
+        var tab = Untitled("discard me");
+        var answers = new CloseAnswers();
+        var lapsed = new List<DocumentTab>();
+        answers.Lapsed += lapsed.Add;
+        answers.Take(tab, CloseAnswer.No, CloseAsk.SaveChanges);
+
+        Assert.True(MainWindow.SetEncoding(tab, "utf-16le"));
+
+        Assert.Empty(answers.Declined);
+        Assert.Same(tab, Assert.Single(lapsed));
+        var kept = Assert.Single(MainWindow.CaptureSession([tab], 0, null, out _, answers.Declined).Tabs);
+        Assert.Equal("discard me", kept.Text);
+        Assert.Equal(1200, kept.CodePage);
+    });
+
+    [Fact]
     public void ANoAtTheEndOfTheWindowsSessionHoldsWhenTheWindowClosesWithADiskThatWorksAgain() => StaThread.Run(() =>
     {
         var files = new Refusing();

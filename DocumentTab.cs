@@ -17,6 +17,7 @@ internal sealed class DocumentTab : INotifyPropertyChanged
     private string? _filePath;
     private bool _isDirty;
     private bool _changedOnDisk;
+    private Encoding _encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
     public EditorView View { get; } = new();
 
@@ -43,7 +44,16 @@ internal sealed class DocumentTab : INotifyPropertyChanged
         }
     }
 
-    public Encoding Encoding { get; set; } = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    // Told like the other changes, so that an answer given at closing no longer holds once the encoding is changed.
+    public Encoding Encoding
+    {
+        get => _encoding;
+        set
+        {
+            _encoding = value;
+            Notify(nameof(Encoding));
+        }
+    }
 
     /// <summary>The file on disk as it was last read or saved, to tell whether it changed since.</summary>
     public DiskStamp? Disk { get; set; }

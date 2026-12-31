@@ -471,7 +471,7 @@ internal sealed class CloseAnswers
     public event Action<DocumentTab>? Lapsed;
 
     /// <summary>Takes an answer. It holds until the tab's text changes in any way, a file read into it included, or the tab is
-    /// saved, made unsaved or given another file.</summary>
+    /// saved, made unsaved, given another file or another encoding.</summary>
     public void Take(DocumentTab tab, CloseAnswer answer, CloseAsk ask)
     {
         if (Answered.Add(tab))
