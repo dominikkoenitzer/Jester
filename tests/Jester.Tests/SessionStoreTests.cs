@@ -245,6 +245,37 @@ public class SessionStoreTests : IDisposable
     }
 
     [Fact]
+    public void KeepsHalfASurrogatePairExactly()
+    {
+        // Half a pair, as a paste can bring: alone, at the end, twice and in the wrong order, beside a whole pair and escapes.
+        const string text = "half \uD800 pair \uDC00\U0001F600 \\u \"q\"\r\n\t\u0001\uDC00\uD800\uD83D\uD83D";
+        const string path = "C:\\notes\\half\uDC00.txt";
+        var session = Session(text);
+        session.Tabs.Add(new SessionTab { Path = path });
+        using (var first = new SessionStore(_dir))
+            Assert.True(Write(first, session));
+
+        using var second = new SessionStore(_dir);
+        var tabs = second.ClaimOrphans().Single().Tabs;
+
+        Assert.Equal(text, tabs[0].Text);
+        Assert.Equal(path, tabs[1].Path);
+    }
+
+    [Fact]
+    public void ATextThatIsNotUtf8IsStillDamage()
+    {
+        Directory.CreateDirectory(_dir);
+        string file = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".json");
+        File.WriteAllBytes(file, [.. "{\"Format\":1,\"Tabs\":[{\"Text\":\"a"u8, 0xFF, 0xFE, .. "b\"}]}"u8]);
+
+        using var store = new SessionStore(_dir);
+
+        Assert.Empty(store.ClaimOrphans());
+        Assert.Equal(UnreadKind.Damaged, Assert.Single(store.Unread).Kind);
+    }
+
+    [Fact]
     public void KeepsTheLengthOfTheDiskStampButNotItsTime()
     {
         var stamp = new DiskStamp(638_000_000_000_000_000, 42);

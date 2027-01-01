@@ -1,6 +1,10 @@
+using System.Buffers;
+using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Unicode;
 
 namespace Jester;
 
@@ -35,9 +39,11 @@ internal sealed record DiskStamp(
 /// </summary>
 internal sealed class SessionTab
 {
+    [JsonConverter(typeof(ExactTextConverter))]
     public string? Path { get; set; }
 
     /// <summary>The unsaved text, or null for a saved file that is read from disk.</summary>
+    [JsonConverter(typeof(ExactTextConverter))]
     public string? Text { get; set; }
 
     public int Caret { get; set; }
@@ -288,6 +294,93 @@ internal static class SessionState
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             return Encoding.GetEncoding(codePage);
         }
+    }
+}
+
+/// <summary>Keeps half a surrogate pair in a text, for which the serializer writes U+FFFD and whose escape it cannot read back.</summary>
+internal sealed class ExactTextConverter : JsonConverter<string>
+{
+    // The longest text WriteStringValue takes, so that a longer one with half a pair is left out as too large all the same.
+    private const int MaxLength = 166_666_666;
+
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        try
+        {
+            return reader.GetString();
+        }
+        catch (InvalidOperationException) when (reader.TokenType == JsonTokenType.String)
+        {
+            byte[] raw = reader.HasValueSequence ? reader.ValueSequence.ToArray() : reader.ValueSpan.ToArray();
+            // Bytes that are not UTF-8 are damage, as before; only the escape of half a pair is read here.
+            if (!Utf8.IsValid(raw))
+                throw;
+            return Unescape(raw);
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+    {
+        if (!HasHalfPair(value))
+        {
+            writer.WriteStringValue(value);
+            return;
+        }
+        if (value.Length > MaxLength)
+            throw new ArgumentException("The text is too long for one JSON string.", nameof(value));
+        // Escaped as the serializer escapes any text, but for each half pair, whose own escape stands where it would write U+FFFD.
+        var json = new StringBuilder(value.Length + 16).Append('"');
+        int start = 0;
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (char.IsHighSurrogate(value[i]) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                i++;
+            else if (char.IsSurrogate(value[i]))
+            {
+                json.Append(JsonEncodedText.Encode(value.AsSpan(start, i - start)).Value);
+                json.Append(CultureInfo.InvariantCulture, $"\\u{(int)value[i]:X4}");
+                start = i + 1;
+            }
+        }
+        json.Append(JsonEncodedText.Encode(value.AsSpan(start)).Value);
+        writer.WriteRawValue(json.Append('"').ToString(), skipInputValidation: true);
+    }
+
+    private static bool HasHalfPair(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                i++;
+            else if (char.IsSurrogate(text[i]))
+                return true;
+        }
+        return false;
+    }
+
+    // The reader has checked the escapes already; a backslash is never inside a UTF-8 sequence.
+    private static string Unescape(ReadOnlySpan<byte> raw)
+    {
+        var text = new StringBuilder(raw.Length);
+        int start = 0;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] != (byte)'\\')
+                continue;
+            text.Append(Encoding.UTF8.GetString(raw[start..i]));
+            char escaped = (char)raw[++i];
+            if (escaped == 'u')
+            {
+                text.Append((char)int.Parse(raw.Slice(i + 1, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+                i += 4;
+            }
+            else
+            {
+                text.Append(escaped switch { 'b' => '\b', 'f' => '\f', 'n' => '\n', 'r' => '\r', 't' => '\t', _ => escaped });
+            }
+            start = i + 1;
+        }
+        return text.Append(Encoding.UTF8.GetString(raw[start..])).ToString();
     }
 }
 
